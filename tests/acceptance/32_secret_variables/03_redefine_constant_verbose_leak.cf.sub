@@ -1,0 +1,21 @@
+bundle agent __main__
+{
+  vars:
+      # policy => "constant" makes the redefinition be refused.
+      "password" string => "hunter2", policy => "constant", meta => { "secret" };
+      "password" string => "hunter3", policy => "constant", meta => { "secret" };
+
+      # Secret list, refused the same way (the RlistWrite branch).
+      "keys" slist => { "seekrit1", "seekrit2" }, policy => "constant", meta => { "secret" };
+      "keys" slist => { "seekrit3" }, policy => "constant", meta => { "secret" };
+
+      # Control: not secret, so both values are still printed.
+      "normal" string => "plainfirst", policy => "constant";
+      "normal" string => "plainsecond", policy => "constant";
+
+      # Control for the list branch.
+      "plainkeys" slist => { "publicfirst" }, policy => "constant";
+      "plainkeys" slist => { "publicsecond" }, policy => "constant";
+  reports:
+      "done";
+}

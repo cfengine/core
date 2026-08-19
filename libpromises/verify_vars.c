@@ -106,6 +106,24 @@ static bool IsLegalVariableName(EvalContext *ctx, const Promise *pp)
 // TODO why not printing that new definition is skipped?
 // TODO what with ifdefined?
 
+/**
+ * @return Whether the promise's own meta declares "secret". The variable
+ *         does not exist yet when a redefinition is refused.
+ */
+static bool PromiseIsTaggedSecret(const EvalContext *ctx, const Promise *pp)
+{
+    assert(pp != NULL);
+    Rlist *promise_meta = PromiseGetConstraintAsList(ctx, "meta", pp);
+    for (const Rlist *rp = promise_meta; rp != NULL; rp = rp->next)
+    {
+        if (StringEqual(RlistScalarValue(rp), VARIABLE_TAG_SECRET))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 PromiseResult VerifyVarPromise(EvalContext *ctx, const Promise *pp,
                                ARG_UNUSED void *param)
 {
@@ -322,29 +340,51 @@ PromiseResult VerifyVarPromise(EvalContext *ctx, const Promise *pp,
             if (!CompareRval(existing_value, DataTypeToRvalType(existing_value_type),
                              rval.item, rval.type))
             {
+                /* CompareRval() above needs the real values; redact only what is logged.
+                 * The old value follows the stored tag, the new one this promise's meta. */
+                const bool old_is_secret = EvalContextVariableIsTaggedSecret(ctx, ref);
+                const bool new_is_secret = PromiseIsTaggedSecret(ctx, pp);
+                const char *const redacted = RvalScalarValue(RvalNewSecret());
+
                 switch (rval.type)
                 {
                     /* TODO redefinition shouldn't be mentioned. Maybe handle like normal variable definition/ */
                 case RVAL_TYPE_SCALAR:
                     Log(LOG_LEVEL_VERBOSE, "V: Skipping redefinition of constant scalar '%s': from '%s' to '%s'",
-                        pp->promiser, (const char *)existing_value, RvalScalarValue(rval));
+                        pp->promiser,
+                        old_is_secret ? redacted : (const char *)existing_value,
+                        new_is_secret ? redacted : RvalScalarValue(rval));
                     PromiseRef(LOG_LEVEL_VERBOSE, pp);
                     break;
 
                 case RVAL_TYPE_LIST:
                 {
                     Log(LOG_LEVEL_VERBOSE, "V: Skipping redefinition of constant list '%s'", pp->promiser);
-                    Writer *w = StringWriter();
-                    RlistWrite(w, existing_value);
-                    char *oldstr = StringWriterClose(w);
-                    Log(LOG_LEVEL_DEBUG, "Old value:         %s", oldstr);
-                    free(oldstr);
+                    if (old_is_secret)
+                    {
+                        Log(LOG_LEVEL_DEBUG, "Old value:         %s", redacted);
+                    }
+                    else
+                    {
+                        Writer *w = StringWriter();
+                        RlistWrite(w, existing_value);
+                        char *oldstr = StringWriterClose(w);
+                        Log(LOG_LEVEL_DEBUG, "Old value:         %s", oldstr);
+                        free(oldstr);
+                    }
 
-                    w = StringWriter();
-                    RlistWrite(w, rval.item);
-                    char *newstr = StringWriterClose(w);
-                    Log(LOG_LEVEL_DEBUG, "Skipped new value: %s", newstr);
-                    free(newstr);
+                    if (new_is_secret)
+                    {
+                        Log(LOG_LEVEL_DEBUG, "Skipped new value: %s", redacted);
+                    }
+                    else
+                    {
+                        Writer *w = StringWriter();
+                        RlistWrite(w, rval.item);
+                        char *newstr = StringWriterClose(w);
+                        Log(LOG_LEVEL_DEBUG, "Skipped new value: %s", newstr);
+                        free(newstr);
+                    }
 
                     PromiseRef(LOG_LEVEL_VERBOSE, pp);
                 }

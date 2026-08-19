@@ -1483,13 +1483,19 @@ static inline const char *LogFacilityToString(int facility)
     }
 }
 
-void SetFacility(const char *retval)
+/**
+ * @param facility the facility to set
+ * @param secret   whether #facility came from a secret-tagged control
+ *                 attribute, in which case it is redacted in the log
+ */
+void SetFacility(const char *facility, bool secret)
 {
-    Log(LOG_LEVEL_VERBOSE, "SET Syslog FACILITY = %s", retval);
+    Log(LOG_LEVEL_VERBOSE, "SET Syslog FACILITY = %s",
+        secret ? RvalScalarValue(RvalNewSecret()) : facility);
 
     CloseLog();
-    OpenLog(ParseFacility(retval));
-    SetSyslogFacility(ParseFacility(retval));
+    OpenLog(ParseFacility(facility));
+    SetSyslogFacility(ParseFacility(facility));
     if (!StoreDefaultLogFacility())
     {
         Log(LOG_LEVEL_ERR, "Failed to store default log facility");

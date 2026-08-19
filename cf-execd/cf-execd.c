@@ -206,7 +206,8 @@ int main(int argc, char *argv[])
 
     ExecConfig *exec_config = ExecConfigNew(!ONCE, ctx, policy);
     ExecdConfig *execd_config = ExecdConfigNew(ctx, policy);
-    SetFacility(execd_config->log_facility);
+    SetFacility(execd_config->log_facility,
+                execd_config->log_facility_is_secret);
 
 #ifdef __MINGW32__
     if (WINSERVICE)
@@ -1053,7 +1054,8 @@ static bool ScheduleRun(EvalContext *ctx, Policy **policy, GenericAgentConfig *c
         }
 #endif
 
-        SetFacility((*execd_config)->log_facility);
+        SetFacility((*execd_config)->log_facility,
+                    (*execd_config)->log_facility_is_secret);
     }
     else
     {

@@ -127,7 +127,7 @@ bool GenericAgentIsPolicyReloadNeeded(const GenericAgentConfig *config);
 void CloseLog(void);
 Seq *ControlBodyConstraints(const Policy *policy, AgentType agent);
 
-void SetFacility(const char *retval);
+void SetFacility(const char *facility, bool secret);
 void CheckBundleParameters(char *scope, Rlist *args);
 void WritePID(char *filename);
 pid_t ReadPID(char *filename);

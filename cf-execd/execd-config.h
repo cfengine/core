@@ -35,6 +35,7 @@ typedef struct ExecdConfig
     StringSet *schedule;
     int splay_time;
     char *log_facility;
+    bool log_facility_is_secret;
     StringSet *runagent_allow_users;
     char *local_run_command;
 } ExecdConfig;

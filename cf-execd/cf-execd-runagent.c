@@ -164,6 +164,7 @@ void HandleRunagentRequest(int conn_fd, const char *local_run_command)
     assert(written > 0);
 
     BufferDestroy(collected_output);
-    fclose(conn_file);
+    /* Also closes conn_file. */
+    WriterClose(json_writer);
     return;
 }

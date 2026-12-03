@@ -679,6 +679,19 @@ static bool ChangePasswordHashUsingChpass(const char *puser, const char *passwor
 }
 #endif // HAVE_CHPASS
 
+/* A password hash must never contain ':' or control characters. */
+static bool IsValidPasswordHash(const char *hash)
+{
+    for (const char *c = hash; *c != '\0'; c++)
+    {
+        if (*c == ':' || iscntrl((unsigned char) *c))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool ChangePassword(const char *puser, const char *password, PasswordFormat format)
 {
     assert(format == PASSWORD_FORMAT_PLAINTEXT || format == PASSWORD_FORMAT_HASH);
@@ -691,6 +704,14 @@ static bool ChangePassword(const char *puser, const char *password, PasswordForm
     }
     else
     {
+        if (!IsValidPasswordHash(password))
+        {
+            Log(LOG_LEVEL_ERR,
+                "Refusing to set password hash for user '%s'. "
+                "The hash contains ':' or control characters.", puser);
+            return false;
+        }
+
 #ifdef HAVE_CHPASSWD
         struct stat statbuf;
         if (stat(CHPASSWD, &statbuf) != -1 && SupportsOption(CHPASSWD, "-e"))

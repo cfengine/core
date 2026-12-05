@@ -177,7 +177,7 @@ CFTestD_Config *CFTestD_CheckOpts(int argc, char **argv, long *n_threads)
             CFTestD_Help();
             DoCleanupAndExit(EXIT_SUCCESS);
         case 'I':
-            LogSetGlobalLevel(LOG_LEVEL_INFO);
+            LogSetGlobalLevel(MAX(LOG_LEVEL_INFO, LogGetGlobalLevel()));
             break;
         case 'g':
             LogSetGlobalLevelArgOrExit(optarg);
@@ -212,7 +212,7 @@ CFTestD_Config *CFTestD_CheckOpts(int argc, char **argv, long *n_threads)
             config->report_file = xstrdup(optarg);
             break;
         case 'v':
-            LogSetGlobalLevel(LOG_LEVEL_VERBOSE);
+            LogSetGlobalLevel(MAX(LOG_LEVEL_VERBOSE, LogGetGlobalLevel()));
             break;
         case 'V':
         {

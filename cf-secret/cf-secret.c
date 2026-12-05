@@ -905,11 +905,11 @@ int main(int argc, char *argv[])
                 Log(LOG_LEVEL_DEBUG, "Debug log level enabled");
                 break;
             case 'v':
-                LogSetGlobalLevel(LOG_LEVEL_VERBOSE);
+                LogSetGlobalLevel(MAX(LOG_LEVEL_VERBOSE, LogGetGlobalLevel()));
                 Log(LOG_LEVEL_VERBOSE, "Verbose log level enabled");
                 break;
             case 'I':
-                LogSetGlobalLevel(LOG_LEVEL_INFO);
+                LogSetGlobalLevel(MAX(LOG_LEVEL_INFO, LogGetGlobalLevel()));
                 Log(LOG_LEVEL_INFO, "Inform log level enabled");
                 break;
             case 'g':

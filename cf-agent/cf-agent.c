@@ -554,11 +554,11 @@ static GenericAgentConfig *CheckOpts(int argc, char **argv)
             break;
 
         case 'I':
-            LogSetGlobalLevel(LOG_LEVEL_INFO);
+            LogSetGlobalLevel(MAX(LOG_LEVEL_INFO, LogGetGlobalLevel()));
             break;
 
         case 'v':
-            LogSetGlobalLevel(LOG_LEVEL_VERBOSE);
+            LogSetGlobalLevel(MAX(LOG_LEVEL_VERBOSE, LogGetGlobalLevel()));
             break;
 
         case 'g':
@@ -1154,12 +1154,9 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
                 {
                     LogSetGlobalLevel(MAX(LOG_LEVEL_INFO, LogGetGlobalLevel()));
                 }
-                else
+                else if (LogGetGlobalLevel() >= LOG_LEVEL_INFO)
                 {
-                    if (LogGetGlobalLevel() >= LOG_LEVEL_INFO)
-                    {
-                        LogSetGlobalLevel(LOG_LEVEL_NOTICE);
-                    }
+                    LogSetGlobalLevel(LOG_LEVEL_NOTICE);
                 }
                 Log(LOG_LEVEL_VERBOSE, "body agent control, inform => '%s', sets new log level to '%s'",
                     inform ? "true" : "false", LogLevelToString(LogGetGlobalLevel()));
@@ -1173,12 +1170,9 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
                 {
                     LogSetGlobalLevel(MAX(LOG_LEVEL_VERBOSE, LogGetGlobalLevel()));
                 }
-                else
+                else if (LogGetGlobalLevel() >= LOG_LEVEL_VERBOSE)
                 {
-                    if (LogGetGlobalLevel() >= LOG_LEVEL_VERBOSE)
-                    {
-                        LogSetGlobalLevel(LOG_LEVEL_INFO);
-                    }
+                    LogSetGlobalLevel(LOG_LEVEL_INFO);
                 }
                 Log(LOG_LEVEL_VERBOSE, "body agent control, verbose => '%s', sets new log level to '%s'",
                     verbose ? "true" : "false", LogLevelToString(LogGetGlobalLevel()));

@@ -390,7 +390,7 @@ static GenericAgentConfig *CheckOpts(int argc, char **argv)
             break;
 
         case 'I':
-            LogSetGlobalLevel(LOG_LEVEL_INFO);
+            LogSetGlobalLevel(MAX(LOG_LEVEL_INFO, LogGetGlobalLevel()));
             break;
 
         case 'i':
@@ -398,7 +398,7 @@ static GenericAgentConfig *CheckOpts(int argc, char **argv)
             break;
 
         case 'v':
-            LogSetGlobalLevel(LOG_LEVEL_VERBOSE);
+            LogSetGlobalLevel(MAX(LOG_LEVEL_VERBOSE, LogGetGlobalLevel()));
             break;
 
         case 'g':

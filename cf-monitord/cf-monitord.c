@@ -183,11 +183,11 @@ static GenericAgentConfig *CheckOpts(int argc, char **argv)
             break;
 
         case 'I':
-            LogSetGlobalLevel(LOG_LEVEL_INFO);
+            LogSetGlobalLevel(MAX(LOG_LEVEL_INFO, LogGetGlobalLevel()));
             break;
 
         case 'v':
-            LogSetGlobalLevel(LOG_LEVEL_VERBOSE);
+            LogSetGlobalLevel(MAX(LOG_LEVEL_VERBOSE, LogGetGlobalLevel()));
             NO_FORK = true;
             break;
 

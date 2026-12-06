@@ -37,7 +37,7 @@ bundle agent check
 			"cfengine_3",
 			"this_was_not_defined"
       };
-      "ok" not => "ok";
+      "ok" not => "not_ok";
 
   reports:
     ok::

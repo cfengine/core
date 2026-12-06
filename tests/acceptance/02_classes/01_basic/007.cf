@@ -35,7 +35,7 @@ bundle agent check
       "not_ok" or => {
                        "this_was_not_defined"
       };
-      "ok" not => "ok";
+      "ok" not => "not_ok";
 
   reports:
     ok::

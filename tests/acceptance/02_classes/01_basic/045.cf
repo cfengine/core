@@ -1,0 +1,34 @@
+#######################################################
+#
+# Test that attribute 'none' returns false when at least one argument evaluate to true
+#
+#######################################################
+body common control
+{
+  inputs => { "../../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+  version => "1.0";
+}
+
+#######################################################
+bundle agent test
+{
+  meta:
+    "description" -> { "CFE-3458" }
+      string => "Test that attribute 'none' returns false when at least one argument evaluate to true";
+}
+
+#######################################################
+bundle agent check
+{
+  classes:
+    "not_ok" none => { isgreaterthan("1", "0") };
+    "ok" not => "not_ok";
+
+  reports:
+    ok.!not_ok::
+      "$(this.promise_filename) Pass";
+
+    !ok|not_ok::
+      "$(this.promise_filename) FAIL";
+}

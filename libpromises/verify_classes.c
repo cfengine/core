@@ -452,6 +452,10 @@ static bool EvalClassExpression(EvalContext *ctx, Constraint *cp, const Promise 
     {
         return EvalBoolCombination(ctx, cp->rval.item, c_xor);
     }
+    else if (StringEqual(cp->lval, "none"))
+    {
+        return !EvalBoolCombination(ctx, cp->rval.item, c_and);
+    }
 
     return false;
 }

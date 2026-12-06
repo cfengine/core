@@ -1,0 +1,36 @@
+#######################################################
+#
+# Test none with multiple values, one of them is a function
+#
+#######################################################
+body common control
+{
+  inputs => { "../../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+  version => "1.0";
+}
+
+#######################################################
+bundle agent test
+{
+  meta:
+    "description" -> { "CFE-3458" }
+      string => "Test that attribute 'none' returns true when all arguments evaluate to false";
+}
+
+#######################################################
+bundle agent check
+{
+  classes:
+    "all_false"
+      none => { classmatch("Not_defined_[0-9].*"), "Noneday", "Hr42" };
+
+    "ok" none => { "all_false", isgreaterthan("0", "1"), "any.!any", "Hr42" };
+
+  reports:
+    ok.all_false::
+      "$(this.promise_filename) Pass";
+
+    !ok|!all_false::
+      "$(this.promise_filename) FAIL";
+}

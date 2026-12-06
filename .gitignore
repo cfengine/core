@@ -56,6 +56,7 @@ stamp-h1
 /tests/Makefile
 /tests/acceptance/25_cf-execd/Makefile
 /tests/acceptance/Makefile
+/tests/asan-check/Makefile
 /tests/load/Makefile
 /tests/unit/Makefile
 /tests/static-check/Makefile

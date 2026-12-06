@@ -1088,6 +1088,7 @@ AS_IF([test x$with_pam != xno],
   users_promises_ok=no
 ])
 AM_CONDITIONAL(HAVE_USERS_PROMISE_DEPS, [test "x$users_promises_ok" = "xyes"])
+AS_IF([test "x$users_promises_ok" = "xyes"], AC_DEFINE([HAVE_USERS_PROMISE], [1], [Define if users promise are available]))
 
 AC_CHECK_DECLS(getnetgrent, [], [], [[#include <netdb.h>]])
 AC_CHECK_FUNCS(getnetgrent)

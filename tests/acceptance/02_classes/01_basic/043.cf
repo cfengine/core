@@ -1,0 +1,39 @@
+#######################################################
+#
+# Test none
+#
+#######################################################
+body common control
+{
+  inputs => { "../../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+  version => "1.0";
+}
+
+#######################################################
+bundle agent init
+{
+  vars:
+    "dummy" string => "dummy";
+}
+
+#######################################################
+bundle agent test
+{
+  vars:
+    "dummy" string => "dummy";
+}
+
+#######################################################
+bundle agent check
+{
+  classes:
+    "ok" none => { "!any", "Hr42" };
+
+  reports:
+    ok::
+      "$(this.promise_filename) Pass";
+
+    !ok::
+      "$(this.promise_filename) FAIL";
+}

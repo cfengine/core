@@ -29,7 +29,7 @@ bundle agent check
 {
   classes:
     "not_ok" and => { "this_was_not_defined" };
-    "ok" not => "ok";
+    "ok" not => "not_ok";
 
   reports:
     ok::

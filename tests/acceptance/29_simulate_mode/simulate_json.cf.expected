@@ -6,6 +6,11 @@
       "type": "regular file"
     },
     {
+      "change": "created",
+      "path": "WORKDIR/tmp/café-€-😀",
+      "type": "regular file"
+    },
+    {
       "change": "modified",
       "path": "WORKDIR/tmp/modify-me",
       "type": "regular file"

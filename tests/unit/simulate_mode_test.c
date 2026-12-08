@@ -413,6 +413,73 @@ static void test_json_output_rejects_dot_components(void)
     assert_int_equal(errno, EINVAL);
 }
 
+static void test_json_output_valid_utf8(void)
+{
+    char path[PATH_MAX];
+    xsnprintf(path, sizeof(path),
+              "%s/caf\xc3\xa9-\xe2\x82\xac-\xf0\x9f\x98\x80", ORIG_DIR);
+    create_file(path, "");
+    const char *const paths[] = {path};
+    write_records(CHROOT_CHANGES_LIST_FILE, paths, 1);
+
+    JsonElement *json = write_and_parse_changes();
+    JsonElement *files = JsonObjectGetAsArray(json, "files");
+    assert_int_equal(JsonLength(files), 1);
+    JsonElement *file_info = JsonArrayGetAsObject(files, 0);
+    assert_string_equal(JsonObjectGetAsString(file_info, "path"), path);
+    JsonDestroy(json);
+
+    Writer *document = FileRead(OUTPUT_FILE, 4096, NULL);
+    assert_true(document != NULL);
+    assert_true(StringContains(StringWriterData(document), "caf\xc3\xa9"));
+    assert_false(StringContains(StringWriterData(document), "\\u00c3"));
+    WriterClose(document);
+}
+
+static void test_json_output_rejects_invalid_utf8(void)
+{
+    const char *const bad_names[] = {
+        "invalid-\xc3",
+        "invalid-\x80",
+        "invalid-\xc0\xaf",
+        "invalid-\xed\xa0\x80",
+        "invalid-\xf4\x90\x80\x80",
+    };
+
+    create_file(OUTPUT_FILE, "{}\n");
+    struct stat before, after;
+    assert_int_equal(lstat(OUTPUT_FILE, &before), 0);
+
+    for (size_t i = 0; i < sizeof(bad_names) / sizeof(bad_names[0]); i++)
+    {
+        char path[PATH_MAX];
+        xsnprintf(path, sizeof(path), "%s/%s", ORIG_DIR, bad_names[i]);
+        create_file(path, "");
+        const char *const paths[] = {path};
+        write_records(CHROOT_CHANGES_LIST_FILE, paths, 1);
+
+        assert_false(WriteChangesJson(OUTPUT_FILE));
+        assert_int_equal(lstat(OUTPUT_FILE, &after), 0);
+        assert_int_equal(before.st_ino, after.st_ino);
+    }
+}
+
+static void test_json_output_preserves_literal_escape(void)
+{
+    char path[PATH_MAX];
+    xsnprintf(path, sizeof(path), "%s/literal-\\u00e9", ORIG_DIR);
+    create_file(path, "");
+    const char *const paths[] = {path};
+    write_records(CHROOT_CHANGES_LIST_FILE, paths, 1);
+
+    assert_true(WriteChangesJson(OUTPUT_FILE));
+    Writer *document = FileRead(OUTPUT_FILE, 4096, NULL);
+    assert_true(document != NULL);
+    assert_true(StringContains(StringWriterData(document),
+                               "literal-\\\\u00e9"));
+    WriterClose(document);
+}
+
 static void test_json_output_rejects_fifo(void)
 {
     write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
@@ -535,6 +602,9 @@ int main()
         unit_test(test_json_output_shared_directory),
         unit_test(test_json_output_symlink_parent),
         unit_test(test_json_output_rejects_dot_components),
+        unit_test(test_json_output_valid_utf8),
+        unit_test(test_json_output_rejects_invalid_utf8),
+        unit_test(test_json_output_preserves_literal_escape),
         unit_test(test_json_output_rejects_fifo),
         unit_test(test_json_output_rejects_directory_destination),
         unit_test(test_json_output_replaces_symlink_entry),

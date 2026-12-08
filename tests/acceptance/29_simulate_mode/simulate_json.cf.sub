@@ -10,6 +10,10 @@ bundle agent main
       create => "true",
       content => "created";
 
+    "$(G.testroot)/café-€-😀"
+      create => "true",
+      content => "created";
+
     "$(G.testroot)/modify-me" content => "after";
     "$(G.testroot)/delete-me" delete => tidy;
     # Renames are not in the --simulate-json output yet.

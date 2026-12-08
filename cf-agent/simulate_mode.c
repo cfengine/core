@@ -26,6 +26,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <ctype.h>
 
 #include <limits.h>
 #ifndef NAME_MAX
@@ -1416,6 +1417,72 @@ static bool PublishChangesJson(const char *output_file, const char *document)
 }
 #endif
 
+/* The pinned JSON writer represents each high byte as an individual escape.
+ * Restore UTF-8 sequences in its output while preserving other escapes. */
+static unsigned char EscapedHighByte(const char *text)
+{
+    if ((strncmp(text, "\\u00", 4) != 0) ||
+        (text[4] < '8') || !isxdigit((unsigned char) text[4]) ||
+        !isxdigit((unsigned char) text[5]))
+    {
+        return 0;
+    }
+    const char hex[] = { text[4], text[5], '\0' };
+    const unsigned long byte = strtoul(hex, NULL, 16);
+    return (unsigned char) byte;
+}
+
+static bool RestoreChangeReportUtf8(char *document)
+{
+    char *out = document;
+    const char *in = document;
+    const char *end = document + strlen(document);
+    while (*in != '\0')
+    {
+        const unsigned char first = EscapedHighByte(in);
+        if (first == 0)
+        {
+            if ((*in == '\\') && (in[1] != '\0'))
+            {
+                *out++ = *in++;
+            }
+            *out++ = *in++;
+            continue;
+        }
+
+        if ((first < 0xc2) || (first > 0xf4))
+        {
+            return false;
+        }
+        const size_t length = (first < 0xe0) ? 2 : ((first < 0xf0) ? 3 : 4);
+        unsigned char bytes[4] = { first };
+        for (size_t i = 1; i < length; i++)
+        {
+            if ((size_t) (end - in) < 6 * (i + 1))
+            {
+                return false;
+            }
+            bytes[i] = EscapedHighByte(in + 6 * i);
+            if ((bytes[i] < 0x80) || (bytes[i] > 0xbf))
+            {
+                return false;
+            }
+        }
+        if (((first == 0xe0) && (bytes[1] < 0xa0)) ||
+            ((first == 0xed) && (bytes[1] > 0x9f)) ||
+            ((first == 0xf0) && (bytes[1] < 0x90)) ||
+            ((first == 0xf4) && (bytes[1] > 0x8f)))
+        {
+            return false;
+        }
+        memcpy(out, bytes, length);
+        out += length;
+        in += 6 * length;
+    }
+    *out = '\0';
+    return true;
+}
+
 bool WriteChangesJson(const char *output_file)
 {
     assert(output_file != NULL);
@@ -1437,6 +1504,14 @@ bool WriteChangesJson(const char *output_file)
     WriterWrite(writer, "\n");
     JsonDestroy(json);
     char *document = StringWriterClose(writer);
+
+    if (!RestoreChangeReportUtf8(document))
+    {
+        Log(LOG_LEVEL_ERR,
+            "The simulated change set contains a non-UTF-8 path");
+        free(document);
+        return false;
+    }
 
     const bool success = PublishChangesJson(output_file, document);
     const int error = errno;

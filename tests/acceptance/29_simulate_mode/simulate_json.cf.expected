@@ -22,5 +22,3 @@
   ],
   "format_version": 1
 }
-exit status 1 without --simulate
-exit status 1 with a relative path

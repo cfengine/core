@@ -32,14 +32,8 @@ bundle agent test
     "$(sys.cf_agent) -Kf $(this.promise_filename).sub --simulate=manifest --simulate-json=$(this.promise_filename).json.temp > $(this.promise_filename).prose.temp 2>&1"
       contain => in_shell;
 
-    "$(G.sed) -e 's,$(sys.workdir),WORKDIR,g' -e 's/\"uid\": [0-9]*/\"uid\": UID/' -e 's/\"gid\": [0-9]*/\"gid\": GID/' $(this.promise_filename).json.temp > $(this.promise_filename).actual"
-      contain => in_shell;
-
-    # The option requires --simulate and an absolute path.
-    "$(sys.cf_agent) -Kf $(this.promise_filename).sub --simulate-json=$(this.promise_filename).unused.temp > /dev/null 2>&1; echo \"exit status $? without --simulate\" >> $(this.promise_filename).actual"
-      contain => in_shell;
-
-    "$(sys.cf_agent) -Kf $(this.promise_filename).sub --simulate=manifest --simulate-json=relative.json > /dev/null 2>&1; echo \"exit status $? with a relative path\" >> $(this.promise_filename).actual"
+    # The expected JSON has WORKDIR in place of the work directory.
+    "$(G.sed) -e 's,$(sys.workdir),WORKDIR,g' $(this.promise_filename).json.temp > $(this.promise_filename).actual"
       contain => in_shell;
 }
 

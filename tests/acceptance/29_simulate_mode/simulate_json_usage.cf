@@ -1,0 +1,52 @@
+body common control
+{
+  inputs => { "../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+  version => "1.0";
+}
+
+bundle agent test
+{
+  meta:
+    "description"
+      string => "Test that --simulate-json requires --simulate and an absolute path";
+}
+
+bundle agent check
+{
+  vars:
+    "agent"
+      string => "$(sys.cf_agent) -Kf $(this.promise_dirname)/simulate_json.cf.sub";
+
+    "without_simulate"
+      string => execresult(
+        "$(agent) --simulate-json=$(G.testroot)/out.json 2>&1", "useshell"
+      );
+
+    "relative_path"
+      string => execresult(
+        "$(agent) --simulate=manifest --simulate-json=out.json 2>&1",
+        "useshell"
+      );
+
+  classes:
+    "without_simulate_rejected"
+      expression => regcmp(
+        ".*\Qcan only be used together with --simulate\E.*",
+        $(without_simulate)
+      );
+
+    "relative_path_rejected"
+      expression => regcmp(
+        ".*\Qan absolute path is required\E.*", $(relative_path)
+      );
+
+  methods:
+    "check"
+      usebundle => dcs_passif_expected(
+        "without_simulate_rejected,relative_path_rejected",
+        "",
+        $(this.promise_filename)
+      ),
+      inherit => "true";
+}

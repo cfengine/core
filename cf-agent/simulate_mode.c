@@ -1153,9 +1153,8 @@ static JsonElement *ChangedFileAsJson(const char *path)
     assert(path != NULL);
 
     const char *chrooted_path = ToChangesChroot(path);
-    struct stat st_orig;
     struct stat st;
-    const bool existed = (lstat(path, &st_orig) == 0);
+    const bool existed = PathExists(path);
     if (lstat(chrooted_path, &st) == -1)
     {
         if (!existed)
@@ -1265,8 +1264,8 @@ bool WriteChangesJson(const char *output_file)
     /* Written to a new file which is then renamed into place, so that an
      * existing file or link at #output_file is replaced, not written
      * through. */
-    char *tmp_file;
-    xasprintf(&tmp_file, "%s.%06d" CF_NEW, output_file, rand() % 999999);
+    char *tmp_file =
+        StringFormat("%s.%06d" CF_NEW, output_file, rand() % 999999);
     bool success = false;
     int fd = safe_open_create_perms(tmp_file, O_WRONLY | O_CREAT | O_EXCL,
                                     CF_PERMS_DEFAULT);

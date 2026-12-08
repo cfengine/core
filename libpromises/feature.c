@@ -33,6 +33,9 @@ static const char* features[] = {
     "def_json_preparse",
     "host_specific_data_load",
     "copyfrom_restrict_keys",
+#ifdef HAVE_USERS_PROMISE
+    "promisetype_users",
+#endif
     NULL
 };
 

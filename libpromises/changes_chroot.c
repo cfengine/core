@@ -121,9 +121,11 @@ static void ChrootSymlinkDeep(const char *path, const char *chrooted_path, struc
     size_t target_size = (sb->st_size != 0 ? sb->st_size + 1 : PATH_MAX);
     char target[target_size];
     ssize_t ret = readlink(path, target, target_size);
-    if (ret == -1)
+    if (ret < 0 || (size_t) ret >= target_size)
     {
-        /* Should never happen, but nothing to do here if it does. */
+        /* Error, or the link changed since the lstat() of the caller and the
+         * target was truncated. Should never happen, but nothing to do here
+         * if it does. */
         return;
     }
     target[ret] = '\0';

@@ -1153,7 +1153,7 @@ bool ManifestPkgOperations()
 }
 
 static bool StatForChangeReport(const char *path, struct stat *st,
-                               bool *exists)
+                                bool *exists)
 {
     *exists = (lstat(path, st) == 0);
     if (*exists || (errno == ENOENT) || (errno == ENOTDIR))
@@ -1269,33 +1269,36 @@ static bool WriteChangeReport(int fd, const char *document)
     return close(fd) == 0;
 }
 
-#ifndef __MINGW32__
 static bool IsDotComponent(const char *comp, size_t len)
 {
     return ((len == 1) && (comp[0] == '.')) ||
            ((len == 2) && (comp[0] == '.') && (comp[1] == '.'));
 }
 
-static int OpenSimulateJsonParent(const char *output_file,
-                                  const char **name_out)
+static bool ValidateSimulateJsonPath(const char *output_file)
 {
     const size_t total_len = strlen(output_file);
-    if ((total_len <= 1) || (output_file[0] != '/') ||
-        (output_file[total_len - 1] == '/'))
+    if ((total_len <= 1) || (output_file[0] == '"'))
     {
         errno = EINVAL;
-        return -1;
+        return false;
+    }
+    if (!IsAbsoluteFileName(output_file) ||
+        IsFileSep(output_file[total_len - 1]))
+    {
+        errno = EINVAL;
+        return false;
     }
 
-    const char *p = output_file + 1;
+    const char *p = output_file;
     while (*p != '\0')
     {
-        while (*p == '/')
+        while (IsFileSep(*p))
         {
             p++;
         }
         const char *component = p;
-        while ((*p != '\0') && (*p != '/'))
+        while ((*p != '\0') && !IsFileSep(*p))
         {
             p++;
         }
@@ -1303,23 +1306,63 @@ static int OpenSimulateJsonParent(const char *output_file,
         if (IsDotComponent(component, len))
         {
             errno = EINVAL;
-            return -1;
+            return false;
         }
+#ifndef __MINGW32__
         if (len > NAME_MAX)
         {
             errno = ENAMETOOLONG;
-            return -1;
+            return false;
         }
+#endif
+    }
+    return true;
+}
+
+#if !defined(__MINGW32__) && defined(HAVE_RENAMEAT) && \
+    defined(HAVE_UNLINKAT)
+static int OpenSimulateJsonParent(const char *output_file,
+                                  const char **name_out)
+{
+    if (!ValidateSimulateJsonPath(output_file))
+    {
+        return -1;
     }
 
     const char *slash = strrchr(output_file, '/');
     *name_out = slash + 1;
     char *parent = xstrdup(output_file);
-    parent[slash == output_file ? 1 : slash - output_file] = '\0';
-    const int dir_fd = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    size_t parent_len = (size_t) (slash - output_file);
+    while ((parent_len > 1) && (parent[parent_len - 1] == '/'))
+    {
+        parent_len--;
+    }
+    parent[parent_len == 0 ? 1 : parent_len] = '\0';
+    int flags = O_RDONLY | O_NONBLOCK;
+#ifdef O_DIRECTORY
+    flags |= O_DIRECTORY;
+#endif
+    const int dir_fd = safe_open(parent, flags);
     const int error = errno;
     free(parent);
     errno = error;
+    if (dir_fd >= 0)
+    {
+        struct stat st;
+        if (fstat(dir_fd, &st) < 0)
+        {
+            const int stat_error = errno;
+            close(dir_fd);
+            errno = stat_error;
+            return -1;
+        }
+        if (!S_ISDIR(st.st_mode))
+        {
+            close(dir_fd);
+            errno = ENOTDIR;
+            return -1;
+        }
+    }
     return dir_fd;
 }
 
@@ -1355,8 +1398,7 @@ static bool PublishChangesJsonAt(int dir_fd, const char *name,
             errno = EEXIST;
             continue;
         }
-        fd = openat(dir_fd, tmp_name,
-                    O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+        fd = openat(dir_fd, tmp_name, O_WRONLY | O_CREAT | O_EXCL,
                     CF_PERMS_DEFAULT);
         if ((fd >= 0) || (errno != EEXIST))
         {
@@ -1400,10 +1442,49 @@ static bool PublishChangesJson(const char *output_file, const char *document)
 #else
 static bool PublishChangesJson(const char *output_file, const char *document)
 {
-    char *tmp_file = StringFormat("%s.%06d" CF_NEW, output_file,
-                                  rand() % 999999);
-    int fd = safe_open_create_perms(tmp_file, O_WRONLY | O_CREAT | O_EXCL,
+    if (!ValidateSimulateJsonPath(output_file))
+    {
+        return false;
+    }
+    struct stat st;
+    if (lstat(output_file, &st) == 0)
+    {
+        if (!S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode))
+        {
+            errno = S_ISDIR(st.st_mode) ? EISDIR : EINVAL;
+            return false;
+        }
+    }
+    else if (errno != ENOENT)
+    {
+        return false;
+    }
+
+    char *parent = GetParentDirectoryCopy(output_file);
+    if (parent == NULL)
+    {
+        errno = EINVAL;
+        return false;
+    }
+    char *tmp_file = NULL;
+    int fd = -1;
+    const char *separator = IsFileSep(parent[strlen(parent) - 1]) ?
+                            "" : FILE_SEPARATOR_STR;
+    for (unsigned int attempt = 0; attempt < 32; attempt++)
+    {
+        free(tmp_file);
+        tmp_file = StringFormat("%s%s.cf-simjson.%lu.%u.%04x" CF_NEW,
+                                parent, separator,
+                                (unsigned long) getpid(), attempt,
+                                (unsigned int) rand() & 0xffffU);
+        fd = safe_open_create_perms(tmp_file,
+                                    O_WRONLY | O_CREAT | O_EXCL | O_BINARY,
                                     CF_PERMS_DEFAULT);
+        if ((fd >= 0) || (errno != EEXIST))
+        {
+            break;
+        }
+    }
     const bool success = (fd >= 0) && WriteChangeReport(fd, document) &&
                          (rename(tmp_file, output_file) == 0);
     if (!success && (fd >= 0))
@@ -1412,11 +1493,15 @@ static bool PublishChangesJson(const char *output_file, const char *document)
         unlink(tmp_file);
         errno = error;
     }
+    const int error = errno;
     free(tmp_file);
+    free(parent);
+    errno = error;
     return success;
 }
 #endif
 
+#ifndef __MINGW32__
 /* The pinned JSON writer represents each high byte as an individual escape.
  * Restore UTF-8 sequences in its output while preserving other escapes. */
 static unsigned char EscapedHighByte(const char *text)
@@ -1482,6 +1567,7 @@ static bool RestoreChangeReportUtf8(char *document)
     *out = '\0';
     return true;
 }
+#endif
 
 bool WriteChangesJson(const char *output_file)
 {
@@ -1505,13 +1591,16 @@ bool WriteChangesJson(const char *output_file)
     JsonDestroy(json);
     char *document = StringWriterClose(writer);
 
+#ifndef __MINGW32__
     if (!RestoreChangeReportUtf8(document))
     {
         Log(LOG_LEVEL_ERR,
             "The simulated change set contains a non-UTF-8 path");
         free(document);
+        errno = EILSEQ;
         return false;
     }
+#endif
 
     const bool success = PublishChangesJson(output_file, document);
     const int error = errno;

@@ -8,6 +8,10 @@ body common control
 bundle agent test
 {
   meta:
+    "test_soft_fail"
+      string => "(solaris|aix|hpux|windows)",
+      meta => { "ENT-6540", "ENT-10254" };
+
     "description"
       string => "Test --simulate-json argument checks, errors, and dryrun precedence";
 }
@@ -22,6 +26,9 @@ bundle agent check
       string => "$(sys.cf_agent) -Kf \"$(this.promise_dirname)/simulate_json_dryrun.cf.sub\"";
 
     any::
+      "normal_mode_probe"
+        data => execresult_as_data("$(dryrun_agent)", "noshell", "both");
+
       "without_simulate"
         data => execresult_as_data(
           "$(agent) '--simulate-json=$(sys.workdir)/out.json'",
@@ -52,7 +59,7 @@ bundle agent check
 
       "dot_path_error"
         data => execresult_as_data(
-          "$(agent) --simulate=manifest '--simulate-json=$(sys.workdir)/../out.json'",
+          "$(agent) --simulate=manifest '--simulate-json=$(sys.workdir)/state/../out.json'",
           "noshell",
           "both"
         );
@@ -73,6 +80,14 @@ bundle agent check
 
   classes:
     any::
+      "normal_mode_probe_ran"
+        and => {
+          strcmp("$(normal_mode_probe[exit_code])", "0"),
+          regcmp(
+            "(?s).*RAN_OUTSIDE_SIMULATE.*", "$(normal_mode_probe[output])"
+          ),
+        };
+
       "without_simulate_rejected"
         and => {
           strcmp("$(without_simulate[exit_code])", "1"),
@@ -111,17 +126,15 @@ bundle agent check
       "dot_path_rejected"
         and => {
           strcmp("$(dot_path_error[exit_code])", "1"),
-          regcmp(
-            "(?s).*Failed to write the simulated change set.*",
-            "$(dot_path_error[output])"
-          ),
+          regcmp("(?s).*Invalid argument.*", "$(dot_path_error[output])"),
+          not(fileexists("$(sys.workdir)/out.json")),
         };
 
       "dryrun_false_kept_simulate"
         and => {
           strcmp("$(dryrun_false[exit_code])", "0"),
           regcmp(
-            "(?s).*Ignoring 'dryrun' in agent control while --simulate-json is enabled.*",
+            "(?s).*Ignoring dryrun control during --simulate-json.*",
             "$(dryrun_false[output])"
           ),
           regcmp("(?s).*STILL_IN_SIMULATE.*", "$(dryrun_false[output])"),
@@ -135,7 +148,7 @@ bundle agent check
         and => {
           strcmp("$(dryrun_true[exit_code])", "0"),
           regcmp(
-            "(?s).*Ignoring 'dryrun' in agent control while --simulate-json is enabled.*",
+            "(?s).*Ignoring dryrun control during --simulate-json.*",
             "$(dryrun_true[output])"
           ),
           regcmp("(?s).*STILL_IN_SIMULATE.*", "$(dryrun_true[output])"),
@@ -147,6 +160,7 @@ bundle agent check
 
       "ok"
         and => {
+          "normal_mode_probe_ran",
           "without_simulate_rejected",
           "relative_path_rejected",
           "quoted_relative_path_rejected",

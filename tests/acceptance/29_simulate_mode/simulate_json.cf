@@ -25,7 +25,11 @@ bundle agent init
 bundle agent test
 {
   meta:
-    "test_skip_unsupported" string => "!linux";
+    "test_soft_fail"
+      string => "(solaris|aix|hpux|windows)",
+      # ENT-6540 exotics fail to delete chroot
+      # ENT-10254 tests fail on Windows due to CRLF
+      meta => { "ENT-6540", "ENT-10254" };
 
     "description"
       string => "Test that --simulate-json writes the change set as JSON";

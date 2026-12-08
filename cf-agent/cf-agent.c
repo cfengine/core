@@ -223,7 +223,7 @@ static const char *const HINTS[] =
     "Do not start CFEngine services as part of the bootstrap process",
     "Do not run database integrity checks and repairs at startup",
     "Run in simulate mode, either 'manifest', 'manifest-full' or 'diff'",
-    "Write simulation changes as JSON to FILE (requires --simulate)",
+    "Write file changes as JSON (--simulate required; excludes renames)",
     NULL
 };
 
@@ -1187,8 +1187,7 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
                 if ((SIMULATE_JSON_FILE != NULL) && ChrootChanges())
                 {
                     Log(LOG_LEVEL_WARNING,
-                        "Ignoring 'dryrun' in agent control while "
-                        "--simulate-json is enabled");
+                        "Ignoring dryrun control during --simulate-json");
                     continue;
                 }
                 EVAL_MODE = BooleanFromString(value) ? EVAL_MODE_DRY_RUN : EVAL_MODE_NORMAL;

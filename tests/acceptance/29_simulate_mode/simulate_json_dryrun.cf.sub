@@ -15,7 +15,7 @@ bundle agent main
 {
   classes:
     "ran_outside_simulate"
-      expression => returnszero("/bin/true", "noshell");
+      expression => returnszero("$(sys.cf_agent) --version", "noshell");
 
   reports:
     ran_outside_simulate::

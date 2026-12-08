@@ -1,0 +1,25 @@
+body common control
+{
+  bundlesequence => { "main" };
+}
+
+body agent control
+{
+  !set_dryrun_true::
+    dryrun => "false";
+  set_dryrun_true::
+    dryrun => "true";
+}
+
+bundle agent main
+{
+  classes:
+    "ran_outside_simulate"
+      expression => returnszero("/bin/true", "noshell");
+
+  reports:
+    ran_outside_simulate::
+      "RAN_OUTSIDE_SIMULATE";
+    !ran_outside_simulate::
+      "STILL_IN_SIMULATE";
+}

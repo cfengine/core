@@ -223,7 +223,7 @@ static const char *const HINTS[] =
     "Do not start CFEngine services as part of the bootstrap process",
     "Do not run database integrity checks and repairs at startup",
     "Run in simulate mode, either 'manifest', 'manifest-full' or 'diff'",
-    "Write the changed files of a --simulate run to the given file as JSON (renames are not included)",
+    "Write simulation changes as JSON to FILE (requires --simulate)",
     NULL
 };
 
@@ -341,15 +341,6 @@ int main(int argc, char *argv[])
 
     Nova_NoteAgentExecutionPerformance(config->input_file, start);
 
-    if ((SIMULATE_JSON_FILE != NULL) &&
-        !WriteChangesJson(SIMULATE_JSON_FILE) && (ret == 0))
-    {
-        ret = EXIT_FAILURE;
-    }
-    free(SIMULATE_JSON_FILE);
-
-    GenericAgentFinalize(ctx, config);
-
     StringSetDestroy(SINGLE_COPY_CACHE);
 
     StringSet *audited_files = NULL;
@@ -390,6 +381,27 @@ int main(int argc, char *argv[])
         }
     }
     StringSetDestroy(audited_files);
+
+    if (SIMULATE_JSON_FILE != NULL)
+    {
+        if (!ChrootChanges())
+        {
+            Log(LOG_LEVEL_ERR,
+                "Simulation mode is no longer active; refusing to write '%s'",
+                SIMULATE_JSON_FILE);
+            if (ret == 0)
+            {
+                ret = EXIT_FAILURE;
+            }
+        }
+        else if (!WriteChangesJson(SIMULATE_JSON_FILE) && (ret == 0))
+        {
+            ret = EXIT_FAILURE;
+        }
+    }
+    free(SIMULATE_JSON_FILE);
+
+    GenericAgentFinalize(ctx, config);
 
 #ifdef HAVE_LIBXML2
         xmlCleanupParser();
@@ -761,7 +773,7 @@ static GenericAgentConfig *CheckOpts(int argc, char **argv)
             else if (StringEqual(option_name, "simulate-json"))
             {
                 /* The agent changes its working directory during the run. */
-                if (!IsAbsoluteFileName(optarg))
+                if ((optarg[0] == '"') || !IsAbsoluteFileName(optarg))
                 {
                     Log(LOG_LEVEL_ERR,
                         "Invalid argument for --simulate-json, an absolute path is required, not '%s'",
@@ -1172,6 +1184,13 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
 
             if (strcmp(cp->lval, CFA_CONTROLBODY[AGENT_CONTROL_DRYRUN].lval) == 0)
             {
+                if ((SIMULATE_JSON_FILE != NULL) && ChrootChanges())
+                {
+                    Log(LOG_LEVEL_WARNING,
+                        "Ignoring 'dryrun' in agent control while "
+                        "--simulate-json is enabled");
+                    continue;
+                }
                 EVAL_MODE = BooleanFromString(value) ? EVAL_MODE_DRY_RUN : EVAL_MODE_NORMAL;
                 Log(LOG_LEVEL_VERBOSE, "Setting dryrun to %d", DONTDO);
                 continue;

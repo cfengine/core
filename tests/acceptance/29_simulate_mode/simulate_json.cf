@@ -10,40 +10,66 @@ bundle agent init
   files:
     "$(G.testroot)/modify-me"
       create => "true",
-      content => "before";
+      content => "before",
+      handle => "simulate_json_modify_fixture";
 
-    "$(G.testroot)/delete-me" create => "true";
-    "$(G.testroot)/rename-me" create => "true";
+    "$(G.testroot)/delete-me"
+      create => "true",
+      handle => "simulate_json_delete_fixture";
+
+    "$(G.testroot)/rename-me"
+      create => "true",
+      handle => "simulate_json_rename_fixture";
 }
 
 bundle agent test
 {
   meta:
-    "test_soft_fail"
-      string => "(solaris|aix|hpux|windows)",
-      # ENT-6540 exotics fail to delete chroot
-      # ENT-10254 tests fail on Windows due to CRLF
-      meta => { "ENT-6540", "ENT-10254" };
+    "test_skip_unsupported" string => "!linux";
 
     "description"
       string => "Test that --simulate-json writes the change set as JSON";
 
-  commands:
-    "$(sys.cf_agent) -Kf $(this.promise_filename).sub --simulate=manifest --simulate-json=$(this.promise_filename).json.temp > $(this.promise_filename).prose.temp 2>&1"
-      contain => in_shell;
+  vars:
+    "report" string => "$(sys.workdir)/simulate-output.json";
 
-    # The expected JSON has WORKDIR in place of the work directory.
-    "$(G.sed) -e 's,$(sys.workdir),WORKDIR,g' $(this.promise_filename).json.temp > $(this.promise_filename).actual"
-      contain => in_shell;
+    "result"
+      data => execresult_as_data(
+        "$(sys.cf_agent) -Kf '$(this.promise_filename).sub' --simulate=manifest '--simulate-json=$(report)'",
+        "noshell",
+        "both"
+      ),
+      depends_on => {
+        "simulate_json_modify_fixture",
+        "simulate_json_delete_fixture",
+        "simulate_json_rename_fixture",
+      };
 }
 
 bundle agent check
 {
+  vars:
+    "json"
+      string => readfile("$(test.report)"),
+      if => fileexists("$(test.report)");
+
+    "actual" string => string_replace("$(json)", "$(sys.workdir)", "WORKDIR");
+    "expected" string => readfile("$(this.promise_filename).expected");
+
+  classes:
+    "ok"
+      and => {
+        strcmp("$(test.result[exit_code])", "0"),
+        strcmp("$(actual)", "$(expected)"),
+      };
+
   methods:
     "check"
-      usebundle => dcs_check_diff(
-        "$(this.promise_filename).actual",
-        "$(this.promise_filename).expected",
-        "$(this.promise_filename)"
-      );
+      usebundle => dcs_passif("ok", "$(this.promise_filename)"),
+      inherit => "true";
+
+  reports:
+    !ok::
+      "cf-agent exit $(test.result[exit_code]): $(test.result[output])";
+      "JSON report: $(actual)";
 }

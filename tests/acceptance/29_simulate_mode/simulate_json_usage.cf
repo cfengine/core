@@ -9,44 +9,155 @@ bundle agent test
 {
   meta:
     "description"
-      string => "Test that --simulate-json requires --simulate and an absolute path";
+      string => "Test --simulate-json argument checks, errors, and dryrun precedence";
 }
 
 bundle agent check
 {
   vars:
     "agent"
-      string => "$(sys.cf_agent) -Kf $(this.promise_dirname)/simulate_json.cf.sub";
+      string => "$(sys.cf_agent) -Kf \"$(this.promise_dirname)/simulate_json.cf.sub\"";
 
-    "without_simulate"
-      string => execresult(
-        "$(agent) --simulate-json=$(G.testroot)/out.json 2>&1", "useshell"
-      );
+    "dryrun_agent"
+      string => "$(sys.cf_agent) -Kf \"$(this.promise_dirname)/simulate_json_dryrun.cf.sub\"";
 
-    "relative_path"
-      string => execresult(
-        "$(agent) --simulate=manifest --simulate-json=out.json 2>&1",
-        "useshell"
-      );
+    any::
+      "without_simulate"
+        data => execresult_as_data(
+          "$(agent) '--simulate-json=$(sys.workdir)/out.json'",
+          "noshell",
+          "both"
+        );
+
+      "relative_path"
+        data => execresult_as_data(
+          "$(agent) --simulate=manifest --simulate-json=out.json",
+          "noshell",
+          "both"
+        );
+
+      "quoted_relative_path"
+        data => execresult_as_data(
+          "$(agent) --simulate=manifest '--simulate-json=\"/out.json'",
+          "noshell",
+          "both"
+        );
+
+      "write_error"
+        data => execresult_as_data(
+          "$(agent) --simulate=manifest '--simulate-json=$(sys.workdir)/missing/out.json'",
+          "noshell",
+          "both"
+        );
+
+      "dot_path_error"
+        data => execresult_as_data(
+          "$(agent) --simulate=manifest '--simulate-json=$(sys.workdir)/../out.json'",
+          "noshell",
+          "both"
+        );
+
+      "dryrun_false"
+        data => execresult_as_data(
+          "$(dryrun_agent) --simulate=manifest '--simulate-json=$(sys.workdir)/dryrun-false.json'",
+          "noshell",
+          "both"
+        );
+
+      "dryrun_true"
+        data => execresult_as_data(
+          "$(dryrun_agent) -D set_dryrun_true --simulate=manifest '--simulate-json=$(sys.workdir)/dryrun-true.json'",
+          "noshell",
+          "both"
+        );
 
   classes:
-    "without_simulate_rejected"
-      expression => regcmp(
-        ".*\Qcan only be used together with --simulate\E.*",
-        $(without_simulate)
-      );
+    any::
+      "without_simulate_rejected"
+        and => {
+          strcmp("$(without_simulate[exit_code])", "1"),
+          regcmp(
+            "(?s).*can only be used together with --simulate.*",
+            "$(without_simulate[output])"
+          ),
+        };
 
-    "relative_path_rejected"
-      expression => regcmp(
-        ".*\Qan absolute path is required\E.*", $(relative_path)
-      );
+      "relative_path_rejected"
+        and => {
+          strcmp("$(relative_path[exit_code])", "1"),
+          regcmp(
+            "(?s).*an absolute path is required.*", "$(relative_path[output])"
+          ),
+        };
+
+      "quoted_relative_path_rejected"
+        and => {
+          strcmp("$(quoted_relative_path[exit_code])", "1"),
+          regcmp(
+            "(?s).*an absolute path is required.*",
+            "$(quoted_relative_path[output])"
+          ),
+        };
+
+      "write_error_reported"
+        and => {
+          strcmp("$(write_error[exit_code])", "1"),
+          regcmp(
+            "(?s).*Failed to write the simulated change set.*",
+            "$(write_error[output])"
+          ),
+        };
+
+      "dot_path_rejected"
+        and => {
+          strcmp("$(dot_path_error[exit_code])", "1"),
+          regcmp(
+            "(?s).*Failed to write the simulated change set.*",
+            "$(dot_path_error[output])"
+          ),
+        };
+
+      "dryrun_false_kept_simulate"
+        and => {
+          strcmp("$(dryrun_false[exit_code])", "0"),
+          regcmp(
+            "(?s).*Ignoring 'dryrun' in agent control while --simulate-json is enabled.*",
+            "$(dryrun_false[output])"
+          ),
+          regcmp("(?s).*STILL_IN_SIMULATE.*", "$(dryrun_false[output])"),
+          not(
+            regcmp("(?s).*RAN_OUTSIDE_SIMULATE.*", "$(dryrun_false[output])")
+          ),
+          fileexists("$(sys.workdir)/dryrun-false.json"),
+        };
+
+      "dryrun_true_kept_simulate"
+        and => {
+          strcmp("$(dryrun_true[exit_code])", "0"),
+          regcmp(
+            "(?s).*Ignoring 'dryrun' in agent control while --simulate-json is enabled.*",
+            "$(dryrun_true[output])"
+          ),
+          regcmp("(?s).*STILL_IN_SIMULATE.*", "$(dryrun_true[output])"),
+          not(
+            regcmp("(?s).*RAN_OUTSIDE_SIMULATE.*", "$(dryrun_true[output])")
+          ),
+          fileexists("$(sys.workdir)/dryrun-true.json"),
+        };
+
+      "ok"
+        and => {
+          "without_simulate_rejected",
+          "relative_path_rejected",
+          "quoted_relative_path_rejected",
+          "write_error_reported",
+          "dot_path_rejected",
+          "dryrun_false_kept_simulate",
+          "dryrun_true_kept_simulate",
+        };
 
   methods:
     "check"
-      usebundle => dcs_passif_expected(
-        "without_simulate_rejected,relative_path_rejected",
-        "",
-        $(this.promise_filename)
-      ),
+      usebundle => dcs_passif("ok", "$(this.promise_filename)"),
       inherit => "true";
 }

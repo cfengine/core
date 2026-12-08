@@ -24,6 +24,11 @@
 
 #include <test.h>
 
+#include <limits.h>
+#ifndef NAME_MAX
+#define NAME_MAX 255
+#endif
+
 #include <eval_context.h>       /* SetChangesChroot(), ToChangesChroot() */
 #include <changes_chroot.h>     /* CHROOT_PKGS_OPS_FILE */
 #include <file_lib.h>           /* DeleteDirectoryTree() */
@@ -251,6 +256,7 @@ static void test_diff_repeated_versioned_install(void)
     unlink(ToChangesChroot(CHROOT_PKGS_OPS_FILE));
 }
 
+#ifndef __MINGW32__
 static void write_records(const char *records_file,
                           const char *const records[], size_t n)
 {
@@ -274,19 +280,25 @@ static void create_file(const char *path, const char *content)
     fclose(file);
 }
 
-static JsonElement *write_and_parse_changes(void)
+static JsonElement *write_and_parse_changes_to(const char *output_file)
 {
-    assert_true(WriteChangesJson(OUTPUT_FILE));
+    assert_true(WriteChangesJson(output_file));
     JsonElement *json = NULL;
-    assert_int_equal(JsonParseFile(OUTPUT_FILE, 1024 * 1024, &json),
+    assert_int_equal(JsonParseFile(output_file, 1024 * 1024, &json),
                      JSON_PARSE_OK);
     return json;
+}
+
+static JsonElement *write_and_parse_changes(void)
+{
+    return write_and_parse_changes_to(OUTPUT_FILE);
 }
 
 static void test_json_created_file(void)
 {
     /* Recorded twice, reported once. */
-    const char *const path = "/simulate-test/created \"file\"";
+    char path[PATH_MAX];
+    xsnprintf(path, sizeof(path), "%s/created \"file\"", ORIG_DIR);
     const char *const paths[] = {path, path};
     char chrooted[PATH_MAX];
     strlcpy(chrooted, ToChangesChroot(path), sizeof(chrooted));
@@ -315,7 +327,10 @@ static void test_json_deleted_file(void)
     char path[PATH_MAX];
     xsnprintf(path, sizeof(path), "%s/deleted-file", ORIG_DIR);
     create_file(path, "");
-    const char *const paths[] = {path, "/simulate-test/created-and-deleted"};
+    char transient[PATH_MAX];
+    xsnprintf(transient, sizeof(transient), "%s/created-and-deleted",
+              ORIG_DIR);
+    const char *const paths[] = {path, transient};
     write_records(CHROOT_CHANGES_LIST_FILE, paths, 2);
 
     JsonElement *json = write_and_parse_changes();
@@ -338,7 +353,117 @@ static void test_json_write_failure(void)
     assert_false(WriteChangesJson(bad_output));
 }
 
-#ifndef __MINGW32__
+static void test_json_output_shared_directory(void)
+{
+    write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
+    char dir[PATH_MAX], output[PATH_MAX];
+    xsnprintf(dir, sizeof(dir), "%s/shared", ORIG_DIR);
+    xsnprintf(output, sizeof(output), "%s/out.json", dir);
+    assert_int_equal(mkdir(dir, 0700), 0);
+    assert_int_equal(chmod(dir, 01777), 0);
+
+    JsonDestroy(write_and_parse_changes_to(output));
+    assert_int_equal(chmod(dir, 0700), 0);
+}
+
+static void test_json_output_symlink_parent(void)
+{
+    write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
+    char target[PATH_MAX], link_dir[PATH_MAX], output[PATH_MAX];
+    xsnprintf(target, sizeof(target), "%s/sym-target", ORIG_DIR);
+    xsnprintf(link_dir, sizeof(link_dir), "%s/sym-parent", ORIG_DIR);
+    xsnprintf(output, sizeof(output), "%s/out.json", link_dir);
+    assert_int_equal(mkdir(target, 0700), 0);
+    assert_int_equal(symlink(target, link_dir), 0);
+
+    JsonDestroy(write_and_parse_changes_to(output));
+    char target_out[PATH_MAX];
+    xsnprintf(target_out, sizeof(target_out), "%s/out.json", target);
+    assert_true(PathExists(target_out));
+}
+
+static void test_json_output_rejects_dot_components(void)
+{
+    write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
+    char sub[PATH_MAX], path[PATH_MAX];
+    xsnprintf(sub, sizeof(sub), "%s/dot-sub", ORIG_DIR);
+    assert_int_equal(mkdir(sub, 0700), 0);
+
+    xsnprintf(path, sizeof(path), "%s/./out.json", ORIG_DIR);
+    assert_false(WriteChangesJson(path));
+    assert_int_equal(errno, EINVAL);
+
+    xsnprintf(path, sizeof(path), "%s/../out.json", sub);
+    assert_false(WriteChangesJson(path));
+    assert_int_equal(errno, EINVAL);
+
+    xsnprintf(path, sizeof(path), "%s/.", sub);
+    assert_false(WriteChangesJson(path));
+    assert_int_equal(errno, EINVAL);
+
+    xsnprintf(path, sizeof(path), "%s/..", sub);
+    assert_false(WriteChangesJson(path));
+    assert_int_equal(errno, EINVAL);
+
+    xsnprintf(path, sizeof(path), "%s/", sub);
+    assert_false(WriteChangesJson(path));
+    assert_int_equal(errno, EINVAL);
+
+    assert_false(WriteChangesJson("relative.json"));
+    assert_int_equal(errno, EINVAL);
+}
+
+static void test_json_output_rejects_fifo(void)
+{
+    write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
+    char fifo[PATH_MAX];
+    xsnprintf(fifo, sizeof(fifo), "%s/fifo", ORIG_DIR);
+    assert_int_equal(mkfifo(fifo, 0600), 0);
+
+    assert_false(WriteChangesJson(fifo));
+    assert_int_equal(errno, EINVAL);
+    struct stat st;
+    assert_int_equal(lstat(fifo, &st), 0);
+    assert_true(S_ISFIFO(st.st_mode));
+}
+
+static void test_json_output_rejects_directory_destination(void)
+{
+    write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
+    char dir[PATH_MAX];
+    xsnprintf(dir, sizeof(dir), "%s/dir-dest", ORIG_DIR);
+    assert_int_equal(mkdir(dir, 0700), 0);
+
+    assert_false(WriteChangesJson(dir));
+    assert_int_equal(errno, EISDIR);
+    struct stat st;
+    assert_int_equal(lstat(dir, &st), 0);
+    assert_true(S_ISDIR(st.st_mode));
+}
+
+static void test_json_output_replaces_symlink_entry(void)
+{
+    write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
+    char target[PATH_MAX], link_path[PATH_MAX];
+    xsnprintf(target, sizeof(target), "%s/sym-dest-target", ORIG_DIR);
+    xsnprintf(link_path, sizeof(link_path), "%s/sym-dest-link", ORIG_DIR);
+    create_file(target, "untouched\n");
+    assert_int_equal(symlink(target, link_path), 0);
+
+    JsonDestroy(write_and_parse_changes_to(link_path));
+
+    struct stat st;
+    assert_int_equal(lstat(link_path, &st), 0);
+    assert_true(S_ISREG(st.st_mode));
+
+    char buf[32] = {0};
+    FILE *file = fopen(target, "r");
+    assert_true(file != NULL);
+    assert_true(fread(buf, 1, sizeof(buf) - 1, file) > 0);
+    fclose(file);
+    assert_string_equal(buf, "untouched\n");
+}
+
 static void test_json_output_link_not_written_through(void)
 {
     write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
@@ -356,6 +481,28 @@ static void test_json_output_link_not_written_through(void)
     assert_true(fread(buf, 1, sizeof(buf) - 1, file) > 0);
     fclose(file);
     assert_string_equal(buf, "keep\n");
+}
+
+static void test_json_output_long_basename(void)
+{
+    write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
+    char long_name[NAME_MAX + 1];
+    memset(long_name, 'a', NAME_MAX);
+    long_name[NAME_MAX] = '\0';
+    char output[PATH_MAX];
+    xsnprintf(output, sizeof(output), "%s/%s", ORIG_DIR, long_name);
+
+    JsonDestroy(write_and_parse_changes_to(output));
+    assert_int_equal(unlink(output), 0);
+}
+
+static void test_json_output_repeated_slashes(void)
+{
+    write_records(CHROOT_RENAMES_LIST_FILE, NULL, 0);
+    char output[PATH_MAX];
+    xsnprintf(output, sizeof(output), "%s///out.json", ORIG_DIR);
+
+    JsonDestroy(write_and_parse_changes_to(output));
 }
 #endif  /* !__MINGW32__ */
 
@@ -381,11 +528,19 @@ int main()
         unit_test(test_diff_install_higher_version_first_keeps_first),
         unit_test(test_diff_install_higher_version_last_keeps_last),
         unit_test(test_diff_repeated_versioned_install),
+#ifndef __MINGW32__
         unit_test(test_json_created_file),
         unit_test(test_json_deleted_file),
         unit_test(test_json_write_failure),
-#ifndef __MINGW32__
+        unit_test(test_json_output_shared_directory),
+        unit_test(test_json_output_symlink_parent),
+        unit_test(test_json_output_rejects_dot_components),
+        unit_test(test_json_output_rejects_fifo),
+        unit_test(test_json_output_rejects_directory_destination),
+        unit_test(test_json_output_replaces_symlink_entry),
         unit_test(test_json_output_link_not_written_through),
+        unit_test(test_json_output_long_basename),
+        unit_test(test_json_output_repeated_slashes),
 #endif
     };
 

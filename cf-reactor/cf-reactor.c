@@ -265,6 +265,10 @@ static void CheckPolicyUpdates(EvalContext *ctx, Policy **policy, GenericAgentCo
 int main(int argc, char *argv[])
 {
     GenericAgentConfig *config = CheckOpts(argc, argv);
+    if (!NO_FORK)
+    {
+        CloseInheritedFDs();
+    }
     EvalContext *ctx = EvalContextNew();
     GenericAgentConfigApply(ctx, config);
 

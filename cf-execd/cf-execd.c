@@ -179,6 +179,10 @@ static const char *const HINTS[] =
 int main(int argc, char *argv[])
 {
     GenericAgentConfig *config = CheckOpts(argc, argv);
+    if (!NO_FORK)
+    {
+        CloseInheritedFDs();
+    }
     bool force_repair = CheckDBRepairFlagFile();
     if (force_repair || PERFORM_DB_CHECK)
     {

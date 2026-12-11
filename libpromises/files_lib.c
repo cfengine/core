@@ -478,9 +478,9 @@ bool LoadFileAsItemList(Item **liststart, const char *file, EditDefaults edits, 
             break;
         }
 
-        if (edits.joinlines && *(line + strlen(line) - 1) == '\\')
+        if (edits.joinlines && StringEndsWith(line, "\\"))
         {
-            *(line + strlen(line) - 1) = '\0';
+            line[strlen(line) - 1] = '\0';
 
             BufferAppend(concat, line, num_read);
         }

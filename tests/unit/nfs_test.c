@@ -174,6 +174,33 @@ static void test_GetFstabEntryOptions(void)
     assert_true(GetFstabEntryOptions("/mnt/opts/nosuchmount") == NULL);
 }
 
+static void test_GetHostAndSource(void)
+{
+    char host[256], source[1024];
+
+    GetHostAndSource("//server/share/dir", host, source);
+    assert_true(StringEqual(host, "//server"));
+    assert_true(StringEqual(source, "/share/dir"));
+
+    GetHostAndSource("panfs://server/volume", host, source);
+    assert_true(StringEqual(host, "panfs://server"));
+    assert_true(StringEqual(source, "/volume"));
+
+    GetHostAndSource("server:/export", host, source);
+    assert_true(StringEqual(host, "server"));
+    assert_true(StringEqual(source, "/export"));
+
+    /* The first field of a mount(8) line is whatever the filesystem was
+     * mounted from (e.g. a FUSE fsname), so it may lack the separators. */
+    GetHostAndSource("//server", host, source);
+    assert_true(StringEqual(host, "//server"));
+    assert_true(StringEqual(source, ""));
+
+    GetHostAndSource("tmpfs", host, source);
+    assert_true(StringEqual(host, "tmpfs"));
+    assert_true(StringEqual(source, ""));
+}
+
 int main()
 {
     PRINT_TEST_BANNER();
@@ -183,6 +210,7 @@ int main()
         unit_test(test_OptionStringExpandDefaults),
         unit_test(test_MountOptionsFromLine),
         unit_test(test_GetFstabEntryOptions),
+        unit_test(test_GetHostAndSource),
     };
 
     return run_tests(tests);

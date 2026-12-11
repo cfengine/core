@@ -139,46 +139,37 @@ static const char *const VMOUNTOPTS[] =
 static void GetHostAndSource(const char *buf, char *host, char *source)
 /* Extracts from buffer host & source of nfs, cifs and panfs network systems */
 {
-    assert(StringStartsWith(buf, "panfs://")
-           || StringStartsWith(buf, "//")
-           || strchr(buf, ':') != NULL);
-    int index = 0; // Index for buf and host
-    int source_index = 0;
-    size_t slashes = 0;
+    size_t host_len;
+    size_t source_start;
 
-    // panfs & cifs
+    // panfs & cifs, e.g. "//server/share" or "panfs://server/volume": the
+    // host is everything before the third slash
     if (StringStartsWith(buf, "panfs://") || StringStartsWith(buf, "//"))
     {
-        // copy host
-        while (slashes != 3)
+        size_t slashes = 0;
+        for (host_len = 0; buf[host_len] != '\0'; host_len++)
         {
-            // TODO: Add example of what this string looks like
-            if (buf[index] == '/' || buf[index] == '\\')
+            if ((buf[host_len] == '/' || buf[host_len] == '\\') &&
+                (++slashes == 3))
             {
-                slashes++;
+                break;
             }
-            host[index] = buf[index];
-            index++;
         }
-        host[--index] = '\0';
+        source_start = host_len;
     }
-    // nfs
+    // nfs, e.g. "server:/export"
     else
     {
-        while (buf[index] != ':')
-        {
-            host[index] = buf[index];
-            index++;
-        }
-        host[index++] = '\0';
+        host_len = strcspn(buf, ":");
+        source_start = (buf[host_len] == ':') ? host_len + 1 : host_len;
     }
 
-    // copy source
-    while ((buf[index] != '\0') && (buf[index] != ' '))
-    {
-        source[source_index++] = buf[index++];
-    }
-    source[source_index] = '\0';
+    const size_t source_len = strcspn(buf + source_start, " ");
+
+    memcpy(host, buf, host_len);
+    host[host_len] = '\0';
+    memcpy(source, buf + source_start, source_len);
+    source[source_len] = '\0';
 }
 
 /**

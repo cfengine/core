@@ -407,6 +407,37 @@ fi
 echo >> "$info_file"
 echo "Checked system log for report entries over the network limit"
 
+# Agent runs cf-execd tried to stop after agent_expireafter, and whether it
+# could. "Permission denied" here with SELinux enforcing means the SELinux
+# policy kept cf-execd from signalling cf-agent (ENT-15080).
+_expire="$tmpdir"/agent-expireafter-terminations.log
+gzip -cd "$_syslog_filtered" 2>/dev/null | grep -E 'agent_expireafter=|Failed checking for process existence|Could not send SIG(INT|TERM|KILL)' > "$_expire" 2>/dev/null
+_expire_n=$(grep -c 'agent_expireafter=' "$_expire" 2>/dev/null)
+_expire_failed=$(grep -cE 'Failed checking for process existence|Could not send SIG' "$_expire" 2>/dev/null)
+echo "** cf-execd agent_expireafter terminations" >> "$info_file"
+if [ "${_expire_n:-0}" -eq 0 ]; then
+  echo "- none found in the collected system log" >> "$info_file"
+  rm -f "$_expire"
+else
+  echo "- ${_expire_n} line(s) about runs exceeding agent_expireafter, ${_expire_failed:-0} line(s) about failing to signal them [[./agent-expireafter-terminations.log]]" >> "$info_file"
+fi
+echo >> "$info_file"
+echo "Checked system log for agent_expireafter terminations"
+
+# SELinux denials for CFEngine domains, e.g. cf-execd signalling cf-agent
+if command -v getenforce >/dev/null; then
+  _avc="$tmpdir"/selinux-avc-cfengine.log
+  echo "** SELinux" >> "$info_file"
+  echo "- mode: `getenforce 2>/dev/null`" >> "$info_file"
+  if command -v ausearch >/dev/null; then
+    # --input-logs: without it ausearch reads stdin when that is not a terminal
+    ausearch --input-logs -m avc -ts week-ago 2>/dev/null | grep 'denied' | grep 'cfengine_' > "$_avc"
+    echo "- `wc -l < "$_avc" | tr -d ' '` AVC denial(s) for CFEngine domains in the last week [[./selinux-avc-cfengine.log]]" >> "$info_file"
+  fi
+  echo >> "$info_file"
+  echo "Captured SELinux mode and AVC denials for CFEngine domains"
+fi
+
 # Kernel OOM kills and hung tasks for any process; the syslog filter above keeps only cf- lines
 _kernel="$tmpdir"/kernel-oom-and-hung-tasks.log
 if [ "$OS" = "linux" ]; then

@@ -48,7 +48,8 @@
 static int FSTAB_EDITS = 0; /* GLOBAL_X */
 static Item *FSTABLIST = NULL; /* GLOBAL_X */
 
-static void GetHostAndSource(const char *buf, char *host, char *source);
+static void GetHostAndSource(const char *buf, char *host, size_t host_size,
+                             char *source, size_t source_size);
 
 static bool ConflictingOptions(const char *a, const char *b);
 static bool OptionPresent(const char *opt, const Seq *actual);
@@ -136,7 +137,8 @@ static const char *const VMOUNTOPTS[] =
     [PLATFORM_CONTEXT_ANDROID] = "defaults",         /* android */
 };
 
-static void GetHostAndSource(const char *buf, char *host, char *source)
+static void GetHostAndSource(const char *buf, char *host, size_t host_size,
+                             char *source, size_t source_size)
 /* Extracts from buffer host & source of nfs, cifs and panfs network systems */
 {
     size_t host_len;
@@ -165,6 +167,17 @@ static void GetHostAndSource(const char *buf, char *host, char *source)
     }
 
     const size_t source_len = strcspn(buf + source_start, " ");
+
+    host[0] = '\0';
+    source[0] = '\0';
+
+    if ((host_len >= host_size) || (source_len >= source_size))
+    {
+        Log(LOG_LEVEL_VERBOSE,
+            "Mount source '%s' is too long, ignoring its host and source",
+            buf);
+        return;
+    }
 
     memcpy(host, buf, host_len);
     host[host_len] = '\0';
@@ -496,7 +509,8 @@ bool LoadMountInfo(Seq *list)
         {
             if (cifs || panfs)
             {
-                GetHostAndSource(buf1, host, source);
+                GetHostAndSource(buf1, host, sizeof(host),
+                                 source, sizeof(source));
             }
             else
             {
@@ -536,7 +550,8 @@ bool LoadMountInfo(Seq *list)
         {
             if (cifs || panfs)
             {
-                GetHostAndSource(buf1, host, source);
+                GetHostAndSource(buf1, host, sizeof(host),
+                                 source, sizeof(source));
             }
             else
             {

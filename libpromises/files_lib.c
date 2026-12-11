@@ -176,6 +176,19 @@ static bool MakeParentDirectoryImpl(EvalContext *ctx, const Promise *pp, const A
         return false;
     }
 
+    /* pathbuf and currentpath are both CF_BUFSIZE bytes, and the loop that
+     * descends the path below indexes currentpath by the offset into
+     * changes_parentandchild, so a longer path writes past it. */
+    const size_t path_len = strlen(changes_parentandchild);
+    if (path_len >= sizeof(pathbuf))
+    {
+        Log(LOG_LEVEL_ERR,
+            "Internal limit reached in MakeParentDirectory(),"
+            " path too long (%zu bytes): '%s'",
+            path_len, changes_parentandchild);
+        return false;
+    }
+
     strlcpy(pathbuf, changes_parentandchild, CF_BUFSIZE);   /* local copy */
 
 #ifdef __APPLE__

@@ -394,7 +394,6 @@ bool LoadMountInfo(Seq *list)
     FILE *pp;
     char buf1[CF_BUFSIZE], buf2[CF_BUFSIZE], buf3[CF_BUFSIZE];
     int i;
-    bool nfs = false, panfs = false, cifs = false;
 
     // get mount command without parameters
     for (i = 0; VMOUNTCOMM[VSYSTEMHARDCLASS][i] != ' '; i++)
@@ -418,7 +417,7 @@ bool LoadMountInfo(Seq *list)
     for (;;)
     {
         buf1[0] = buf2[0] = buf3[0] = '\0';
-        nfs = false;
+        bool nfs = false, panfs = false, cifs = false;
 
         ssize_t res = CfReadLine(&vbuff, &vbuff_size, pp);
         if (res == -1)

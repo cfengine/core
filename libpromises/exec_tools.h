@@ -33,6 +33,19 @@ bool IsExecutable(const char *file);
 bool ShellCommandReturnsZero(const char *command, ShellType shell);
 bool GetExecOutput(const char *command, char **buffer, size_t *buffer_size, ShellType shell, OutputSelect output_select, int *ret_out);
 void ActAsDaemon();
+
+/**
+ * Close the file descriptors (other than stdin/stdout/stderr) inherited from
+ * whoever started us. A daemon would otherwise keep them open for its lifetime
+ * and pass them on to its children, e.g. a lock held by
+ * `flock lockfile cf-execd` (ENT-5868).
+ *
+ * Daemons call this right after option parsing when they are going to
+ * daemonise, before opening anything. It is not done in ActAsDaemon() because
+ * by then the daemon has opened descriptors it needs, e.g. cf-serverd's
+ * listening socket.
+ */
+void CloseInheritedFDs(void);
 void ArgGetExecutableAndArgs(const char *comm, char **exec, char **args);
 
 /**

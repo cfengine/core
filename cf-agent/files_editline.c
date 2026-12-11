@@ -258,9 +258,9 @@ Bundle *MakeTemporaryBundleFromTemplate(EvalContext *ctx, Policy *policy, const 
                        }
                 }
 
-                if (StringEqual(op + strlen(op)-2, "::"))
+                if (StringEndsWith(op, "::"))
                 {
-                    *(op + strlen(op)-2) = '\0';
+                    op[strlen(op) - 2] = '\0';
                     strcpy(context, op);
                     continue;
                 }

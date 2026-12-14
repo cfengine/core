@@ -1,0 +1,45 @@
+#######################################################
+#
+# Test that attribute 'none' returns true when negated result of and evaluate to false
+#
+#######################################################
+body common control
+{
+  inputs => { "../../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+  version => "1.0";
+}
+
+#######################################################
+bundle agent test
+{
+  meta:
+    "description" -> { "CFE-3458" }
+      string => "Test that attribute 'none' returns true when negated result of and evaluate to false";
+}
+
+#######################################################
+bundle agent check
+{
+  vars:
+    "true_bin"
+      string => ifelse(
+        fileexists("/usr/bin/true"), "/usr/bin/true", "/bin/true"
+      );
+
+  classes:
+    "all_true"
+      and => {
+        returnszero($(true_bin), noshell), "cfengine", "cfengine.cfengine_3"
+      };
+
+    "ok" none => { not("all_true") };
+    "not_ok" not => "ok";
+
+  reports:
+    ok.all_true::
+      "$(this.promise_filename) Pass";
+
+    not_ok|!all_true::
+      "$(this.promise_filename) FAIL";
+}

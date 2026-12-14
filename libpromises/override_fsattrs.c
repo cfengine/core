@@ -203,11 +203,11 @@ bool OverrideImmutableRename(
     assert(new_filename != NULL);
 
     bool new_is_immutable;
-    TemporarilyClearImmutableBit(new_filename, override, &new_is_immutable);
+    FSAttrsResult res_new = TemporarilyClearImmutableBit(
+        new_filename, override, &new_is_immutable);
 
     bool old_is_immutable;
-    FSAttrsResult res_old = TemporarilyClearImmutableBit(
-        old_filename, override, &old_is_immutable);
+    TemporarilyClearImmutableBit(old_filename, override, &old_is_immutable);
 
     if (rename(old_filename, new_filename) == -1)
     {
@@ -243,7 +243,7 @@ bool OverrideImmutableRename(
     }
 
     ResetTemporarilyClearedImmutableBit(
-        new_filename, override, res_old, new_is_immutable);
+        new_filename, override, res_new, new_is_immutable);
 
     return true;
 }

@@ -55,13 +55,20 @@ bundle agent test
       rename => nuke;
 }
 
+# execresult() is cached. It is first evaluated before the file is renamed.
+body action no_cache
+{
+  ifelapsed => "0";
+}
+
 bundle agent check
 {
   vars:
     "attrs"
       string => execresult(
         "lsattr -l $(global.testfile).nuked", "useshell", "stdout"
-      );
+      ),
+      action => no_cache;
 
   classes:
     "original_exists" expression => fileexists("$(global.testfile)");

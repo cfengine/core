@@ -127,6 +127,8 @@ allow cfengine_agent_t rpm_script_t:process transition;
 # unconfined cfengine_agent_t domain
 type_transition cfengine_execd_t cfengine_agent_exec_t:process cfengine_agent_t;
 allow cfengine_execd_t cfengine_agent_t:process transition;
+# allow cf-execd to stop a cf-agent run that exceeded agent_expireafter
+allow cfengine_execd_t cfengine_agent_t:process { getpgid signull signal sigkill };
 allow cfengine_execd_t cfengine_agent_exec_t:file { open read execute map getattr };
 
 # allow cf-execd to use/execute libpromises.so

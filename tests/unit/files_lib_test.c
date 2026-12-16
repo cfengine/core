@@ -136,6 +136,19 @@ void test_load_file_as_item_list_join_empty_line(void)
     DeleteItemList(list);
 }
 
+void test_make_parent_directory_long_path(void)
+{
+    /* Absolute path with a single component, longer than the CF_BUFSIZE
+     * buffers MakeParentDirectory() copies it into. It has no file separator
+     * after the root, so nothing is created even on the unpatched code. */
+    char path[CF_BUFSIZE + 128];
+    path[0] = '/';
+    memset(path + 1, 'a', sizeof(path) - 2);
+    path[sizeof(path) - 1] = '\0';
+
+    assert_false(MakeParentDirectory(path, false, NULL));
+}
+
 int main()
 {
     PRINT_TEST_BANNER();
@@ -149,6 +162,7 @@ int main()
             unit_test(test_file_read_empty),
             unit_test(test_file_read_invalid),
             unit_test(test_load_file_as_item_list_join_empty_line),
+            unit_test(test_make_parent_directory_long_path),
         };
 
     int ret = run_tests(tests);

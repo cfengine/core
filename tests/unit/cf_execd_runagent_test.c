@@ -4,6 +4,7 @@
 
 #include <platform.h>
 #include <alloc.h>
+#include <misc_lib.h>
 #include <string_lib.h>
 #include <writer.h>
 #include <json.h>
@@ -18,7 +19,14 @@ static char *STUB_PATH = NULL;
 static void InstallRunagentStub(void)
 {
     assert_true(mkdtemp(TEST_WORKDIR) != NULL);
-    setenv("CFENGINE_TEST_OVERRIDE_WORKDIR", TEST_WORKDIR, 1);
+
+    /* putenv() instead of setenv(), which HP-UX lacks. The string must
+     * stay valid, hence static. */
+    static char env[sizeof("CFENGINE_TEST_OVERRIDE_WORKDIR=")
+                    + sizeof(TEST_WORKDIR)];
+    xsnprintf(env, sizeof(env), "CFENGINE_TEST_OVERRIDE_WORKDIR=%s",
+              TEST_WORKDIR);
+    assert_int_equal(putenv(env), 0);
 
     const char *bindir = GetBinDir();
     assert_true(StringStartsWith(bindir, TEST_WORKDIR));

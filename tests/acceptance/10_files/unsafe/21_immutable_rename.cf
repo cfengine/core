@@ -1,0 +1,114 @@
+##############################################################################
+#
+# Test that agent does not leave the immutable bit set on the destination of
+# a rename promise when overriding immutable file system attributes.
+#
+# The destination does not exist while the rename is prepared, so its
+# immutable bit cannot be read and there is nothing to restore once the file
+# has been renamed into place (see 12_immutable.cf for the rename itself).
+#
+##############################################################################
+body common control
+{
+  inputs => { "../../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+  version => "1.0";
+}
+
+bundle agent global
+{
+  vars:
+    "testfile" string => "/tmp/21_immutable.txt";
+}
+
+body fsattrs set_immutable
+{
+  immutable => "true";
+}
+
+body rename nuke
+{
+  disable => "true";
+  disable_suffix => ".nuked";
+}
+
+bundle agent init
+{
+  files:
+    "$(global.testfile)" create => "true";
+
+  commands:
+    "chattr +i $(global.testfile)" contain => in_shell;
+}
+
+bundle agent test
+{
+  meta:
+    "description" -> { "CFE-1840", "ENT-10961" }
+      string => "Test that agent does not set the immutable bit on the destination of a rename promise";
+
+    "test_skip_unsupported" string => "hpux|aix|solaris|windows";
+
+  files:
+    "$(global.testfile)"
+      fsattrs => set_immutable,
+      rename => nuke;
+}
+
+bundle agent check
+{
+  vars:
+    "attrs"
+      string => execresult(
+        "lsattr -l $(global.testfile).nuked", "useshell", "stdout"
+      );
+
+  classes:
+    "original_exists" expression => fileexists("$(global.testfile)");
+    "nuked_exists" expression => fileexists("$(global.testfile).nuked");
+    "nuked_is_immutable" expression => regcmp(".*Immutable.*", "$(attrs)");
+    "ok" expression => "!original_exists&nuked_exists&!nuked_is_immutable";
+
+  reports:
+    ok::
+      "$(this.promise_filename) Pass";
+
+    !ok::
+      "$(this.promise_filename) FAIL";
+
+    any::
+      "Expected file '$(global.testfile)' to not exists $(with)"
+        with => ifelse("!original_exists", "and it does not", "but it does");
+
+      "Expected file '$(global.testfile).nuked' to exists $(with)"
+        with => ifelse("nuked_exists", "and it does", "but it does not");
+
+      "Expected file '$(global.testfile).nuked' to not be immutable $(with)"
+        with => ifelse("!nuked_is_immutable", "and it is not", "but it is");
+
+    DEBUG::
+      "$(this.bundle): the attributes of '$(global.testfile).nuked' were: '$(attrs)'";
+}
+
+bundle agent destroy
+{
+  commands:
+    "chattr -i $(global.testfile)"
+      contain => in_shell,
+      handle => "orig is mutable",
+      if => fileexists("$(global.testfile)");
+
+    "chattr -i $(global.testfile).nuked"
+      contain => in_shell,
+      handle => "nuked is mutable",
+      if => fileexists("$(global.testfile).nuked");
+
+  files:
+    "$(global.testfile)"
+      delete => tidy,
+      depends_on => { "orig is mutable" };
+
+    "$(global.testfile).nuked"
+      delete => tidy,
+      depends_on => { "nuked is mutable" };
+}

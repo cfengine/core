@@ -1,5 +1,5 @@
-#!/bin/sh
-set -ex
+#!/usr/bin/env bash
+set -e
 
 # Usage: run_test.sh TEST
 #
@@ -27,12 +27,12 @@ fi
 t=$1
 
 case "$t" in
-    */unsafe/*)
-        if [ "$UNSAFE_TESTS" != 1 ]; then
-            echo "Skipping unsafe test '$t', set UNSAFE_TESTS=1 to run it"
-            exit 77
-        fi
-        ;;
+*/unsafe/*)
+    if [ "$UNSAFE_TESTS" != 1 ]; then
+        echo "Skipping unsafe test '$t', set UNSAFE_TESTS=1 to run it"
+        exit 77
+    fi
+    ;;
 esac
 
 # directory of lib.cf and lib.sh
@@ -97,9 +97,8 @@ ln -s "$CF_AGENT" "$WORKDIR/bin/cf-agent"
 
 # on windows ln -s copies, so the copied exes need their DLLs alongside
 if [ -n "$ext" ]; then
-  cp "$(dirname "$CF_PROMISES")"/*.dll "$WORKDIR/bin/"
+    cp "$(dirname "$CF_PROMISES")"/*.dll "$WORKDIR/bin/"
 fi
-
 
 # Run a copy of the policy, keeping its path relative to lib.cf, as CFEngine
 # refuses to read policy files writable by group or others, which those of a
@@ -118,14 +117,23 @@ PROMISE_NAME=$(basename "$t" .sh)
 export WORKDIR CFENGINE_TEST_OVERRIDE_WORKDIR LOG PROMISE_NAME
 
 echo "--- Validate test policy $policy ---"
-"$CF_PROMISES" -dc "$policy"
+rc=0
+"$CF_PROMISES" -dc "$policy" >.$$.policy-validate.log || rc=$?
+if [ "$rc" != 0 ]; then
+    echo "--- Policy failed validation ---"
+    cat .$$.policy-validate.log
+    rm -f .$$.policy-validate.log
+    exit 1
+fi
+rm -f .$$.policy-validate.log
 
 echo "--- Begin test $t ---"
 # The exit status of a pipeline is that of its last command, tee here, so
 # record the one of the test in a file
 {
-    bash -ex "$t" "$policy" 2>&1 && rc=0 || rc=$?
-    echo "$rc" > "$WORKDIR/test.rc"
+    rc=0
+    bash "$t" "$policy" 2>&1 || rc=$?
+    echo "$rc" >"$WORKDIR/test.rc"
 } | tee "$WORKDIR/test.log"
 result=$(cat "$WORKDIR/test.rc")
 if [ "$result" -ne 0 ]; then

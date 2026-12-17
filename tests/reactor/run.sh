@@ -1,4 +1,5 @@
 #!/bin/sh
+set -e
 
 # Usage: run.sh [--unsafe]
 #

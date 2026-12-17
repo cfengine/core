@@ -19,7 +19,9 @@ jobs:
     - name: Run reactor tests
       run: |
         mkdir -p "$RUNNER_TEMP/bin"
-        ln -s "$PWD/cf-reactor/cf-reactor" "$PWD/cf-promises/cf-promises" "$RUNNER_TEMP/bin/"
+        for binary in cf-reactor cf-promises cf-agent; do
+          ln -s "$PWD/$binary/$binary" "$RUNNER_TEMP/bin/"
+        done
         cd tests/reactor
         chmod -R go-w .
         CF_BINDIR="$RUNNER_TEMP/bin" sh run.sh --unsafe

@@ -63,6 +63,15 @@ void RvalDestroy(Rval rval);
 JsonElement *RvalToJson(Rval rval);
 char *RvalToString(Rval rval);
 char *RlistToString(const Rlist *rlist);
+
+/**
+ * @brief Join scalar list elements into a string
+ * @param list List of scalar values
+ * @param sep Separator inserted between elements, or NULL for none
+ * @return Allocated string owned by the caller
+ */
+char *RlistJoin(const Rlist *list, const char *sep);
+
 void RvalWrite(Writer *writer, Rval rval);
 void RvalWriteQuoted(Writer *writer, Rval rval);
 void RvalWriteRaw(Writer *writer, Rval rval);

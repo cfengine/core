@@ -502,6 +502,18 @@ bool CompareHashNet(const char *file1, const char *file2, bool encrypt, AgentCon
     char recvbuffer[CF_BUFSIZE] = {0};
     int i, tosend, cipherlen;
 
+    /* The digest is appended after the request and its terminating '\0', so
+     * there has to be room for both. CF_MSGSIZE is the most SendTransaction()
+     * can carry, and it is within CF_BUFSIZE. */
+    if (strlen("MD5 ") + strlen(file1) + CF_SMALL_OFFSET +
+        (size_t) CF_DEFAULT_DIGEST_LEN > CF_MSGSIZE)
+    {
+        Log(LOG_LEVEL_ERR, "Filename too long to request checksum: '%s'",
+            file1);
+        Log(LOG_LEVEL_VERBOSE, "Assuming different checksum");
+        return true;
+    }
+
     HashFile(file2, d, CF_DEFAULT_DIGEST, false);
 
     memset(recvbuffer, 0, CF_BUFSIZE);

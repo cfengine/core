@@ -207,7 +207,7 @@ Variable *VariableTableGet(const VariableTable *table, const VarRef *ref)
             }
             else
             {
-                value_s = RvalToString(v->rval);
+                value_s = RvalToString(VariableGetRval(v, false));
             }
 
             BufferAppendString(buf, value_s);
@@ -237,21 +237,21 @@ bool VariableTablePut(VariableTable *table, const VarRef *ref,
 
     /* TODO assert there are no CF_NS or '.' in the variable name? */
 
-    if (LogModuleEnabled(LOG_MOD_VARTABLE))
-    {
-        char *value_s = RvalToString(*rval);
-        LogDebug(LOG_MOD_VARTABLE, "VariableTablePut(%s): %s  => %s",
-            ref->lval, DataTypeToString(type),
-            rval->item ? value_s : "EMPTY");
-        free(value_s);
-    }
-
     CF_ASSERT(rval != NULL || DataTypeIsIterable(type),
               "VariableTablePut(): "
               "Only iterables (Rlists) are allowed to be NULL");
 
     Variable *var = VariableNew(VarRefCopy(ref), RvalCopy(*rval), type,
                                 tags, comment, promise);
+
+    if (LogModuleEnabled(LOG_MOD_VARTABLE))
+    {
+        char *value_s = RvalToString(VariableGetRval(var, false));
+        LogDebug(LOG_MOD_VARTABLE, "VariableTablePut(%s): %s  => %s",
+            ref->lval, DataTypeToString(type),
+            rval->item ? value_s : "EMPTY");
+        free(value_s);
+    }
     return VarMapInsert(table->vars, var->ref, var);
 }
 

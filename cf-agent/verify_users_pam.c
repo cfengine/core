@@ -22,6 +22,7 @@
   included file COSL.txt.
 */
 
+#include <assert.h>
 #include <verify_users.h>
 
 #include <string_lib.h>
@@ -29,6 +30,7 @@
 #include <policy.h>
 #include <misc_lib.h>
 #include <rlist.h>
+#include <sequence.h>
 #include <pipes.h>
 #include <files_copy.h>
 #include <files_interfaces.h>
@@ -76,6 +78,7 @@ typedef enum
 } which;
 
 static bool SupportsOption(const char *cmd, const char *option);
+static bool ExecuteUserCommand(const char *const *argv);
 
 static const char *GetPlatformSpecificExpirationDate()
 {
@@ -387,19 +390,12 @@ static bool ClearPasswordAdministrationFlags(const char *puser)
     (void)puser; // Avoid warning.
 
 #ifdef HAVE_PWDADM
-    const char *cmd_str = PWDADM " -c ";
-    char final_cmd[strlen(cmd_str) + strlen(puser) + 1];
+    const char *argv[] = { PWDADM, "-c", puser, NULL };
 
-    xsnprintf(final_cmd, sizeof(final_cmd), "%s%s", cmd_str, puser);
-
-    Log(LOG_LEVEL_VERBOSE, "Clearing password administration flags for user '%s'. (command: '%s')", puser, final_cmd);
-
-    int status;
-    status = system(final_cmd);
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+    Log(LOG_LEVEL_VERBOSE, "Clearing password administration flags for user '%s'.", puser);
+    if (!ExecuteUserCommand(argv))
     {
-        Log(LOG_LEVEL_ERR, "Command failed while trying to clear password flags for user '%s'. (Command: '%s')",
-            puser, final_cmd);
+        Log(LOG_LEVEL_ERR, "Failed to clear password administration flags for user '%s'.", puser);
         return false;
     }
 #endif // HAVE_PWDADM
@@ -632,30 +628,21 @@ unlock_passwd:
 }
 #endif // defined(HAVE_LCKPWDF) && defined(HAVE_ULCKPWDF)
 
-static bool ExecuteUserCommand(const char *puser, const char *cmd, size_t sizeof_cmd,
-                               const char *action_msg, const char *cap_action_msg)
+static bool ExecuteUserCommand(const char *const *argv)
 {
-    if (strlen(cmd) >= sizeof_cmd - 1)
-    {
-        // Instead of checking every StringAppend call, assume that a maxed out
-        // string length overflowed the string.
-        Log(LOG_LEVEL_ERR, "Command line too long while %s user '%s'", action_msg, puser);
-        return false;
-    }
+    assert(argv != NULL && argv[0] != NULL);
 
-    Log(LOG_LEVEL_VERBOSE, "ExecuteUserCommand: %s user '%s'.", cap_action_msg, puser);
-
-    FILE *fptr = cf_popen(cmd, "w", true);
-    if (!fptr)
+    FILE *fptr = cf_popen_argv((char *const *) argv, "w", true);
+    if (fptr == NULL)
     {
-        Log(LOG_LEVEL_ERR, "ExecuteUserCommand: returned error while %s user '%s'.", action_msg, puser);
+        Log(LOG_LEVEL_ERR, "Failed to execute '%s'", argv[0]);
         return false;
     }
 
     int status = cf_pclose(fptr);
-    if (status)
+    if (status != 0)
     {
-        Log(LOG_LEVEL_ERR, "ExecuteUserCommand: returned non-zero status: %i\n", status);
+        Log(LOG_LEVEL_ERR, "Command '%s' returned non-zero status %d", argv[0], status);
         return false;
     }
 
@@ -665,17 +652,16 @@ static bool ExecuteUserCommand(const char *puser, const char *cmd, size_t sizeof
 #ifdef HAVE_CHPASS
 static bool ChangePasswordHashUsingChpass(const char *puser, const char *password)
 {
-    char cmd[CF_BUFSIZE];
-
-    strcpy(cmd, CHPASS);
-    StringAppend(cmd, " -p \'", sizeof(cmd));
-    StringAppend(cmd, password, sizeof(cmd));
-    StringAppend(cmd, "\' ", sizeof(cmd));
-    StringAppend(cmd, puser, sizeof(cmd));
+    const char *argv[] = { CHPASS, "-p", password, puser, NULL };
 
     Log(LOG_LEVEL_VERBOSE, "Changing password hash for user '%s' using chpass.", puser);
+    if (!ExecuteUserCommand(argv))
+    {
+        Log(LOG_LEVEL_ERR, "Failed to change password hash for user '%s' using chpass.", puser);
+        return false;
+    }
 
-    return ExecuteUserCommand(puser, cmd, sizeof(cmd), "changing", "Changing");
+    return true;
 }
 #endif // HAVE_CHPASS
 
@@ -815,26 +801,15 @@ static bool SetAccountLockExpirationUsingUsermod(const char *puser, bool lock)
         return true;
     }
 
-    char cmd[CF_BUFSIZE + strlen(puser)];
+    const char *date = lock ? GetPlatformSpecificExpirationDate() : "";
+    const char *argv[] = { USERMOD, "-e", date, "--", puser, NULL };
 
-    strcpy (cmd, USERMOD);
-    StringAppend(cmd, " -e \"", sizeof(cmd));
-    if (lock)
+    Log(LOG_LEVEL_VERBOSE, "%s user '%s' by setting expiry date.",
+        lock ? "Locking" : "Unlocking", puser);
+    if (!ExecuteUserCommand(argv))
     {
-        StringAppend(cmd, GetPlatformSpecificExpirationDate(), sizeof(cmd));
-    }
-    StringAppend(cmd, "\" ", sizeof(cmd));
-    StringAppend(cmd, puser, sizeof(cmd));
-
-    Log(LOG_LEVEL_VERBOSE, "%s user '%s' by setting expiry date. (command: '%s')",
-        lock ? "Locking" : "Unlocking", puser, cmd);
-
-    int status;
-    status = system(cmd);
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-    {
-        Log(LOG_LEVEL_ERR, "Command returned error while %s user '%s'. (Command line: '%s')",
-            lock ? "locking" : "unlocking", puser, cmd);
+        Log(LOG_LEVEL_ERR, "Failed to %s user '%s' by setting expiry date.",
+            lock ? "lock" : "unlock", puser);
         return false;
     }
 
@@ -850,26 +825,15 @@ static bool SetAccountLockExpirationUsingPw(const char *puser, bool lock)
         return true;
     }
 
-    char cmd[CF_BUFSIZE];
+    const char *date = lock ? GetPlatformSpecificExpirationDate() : "";
+    const char *argv[] = { PW, "usermod", puser, "-e", date, NULL };
 
-    strcpy(cmd, PW);
-    StringAppend(cmd, " usermod ", sizeof(cmd));
-    StringAppend(cmd, puser, sizeof(cmd));
-    StringAppend(cmd, " -e \"", sizeof(cmd));
-    if (lock)
+    Log(LOG_LEVEL_VERBOSE, "%s user '%s' by setting expiry date.",
+        lock ? "Locking" : "Unlocking", puser);
+    if (!ExecuteUserCommand(argv))
     {
-        StringAppend(cmd, GetPlatformSpecificExpirationDate(), sizeof(cmd));
-    }
-    StringAppend(cmd, "\" ", sizeof(cmd));
-
-    Log(LOG_LEVEL_VERBOSE, "%s user '%s' by setting expiry date. (command: '%s')",
-        lock ? "Locking" : "Unlocking", puser, cmd);
-
-    const int status = system(cmd);
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-    {
-        Log(LOG_LEVEL_ERR, "Command returned error while %s user '%s'. (Command line: '%s')",
-            lock ? "locking" : "unlocking", puser, cmd);
+        Log(LOG_LEVEL_ERR, "Failed to %s user '%s' by setting expiry date.",
+            lock ? "lock" : "unlock", puser);
         return false;
     }
 
@@ -1336,62 +1300,60 @@ static bool DoCreateUserUsingUseradd(const char *puser, const User *u, enum cfop
                          EvalContext *ctx, const Attributes *a, const Promise *pp)
 {
     assert(u != NULL);
-    char cmd[CF_BUFSIZE];
-    char sec_group_args[CF_BUFSIZE];
+    assert(a != NULL);
+
     if (puser == NULL || !strcmp (puser, ""))
     {
         return false;
     }
-    strcpy (cmd, USERADD);
+
+    if (action == cfa_warn || DONTDO)
+    {
+        Log(LOG_LEVEL_WARNING, "Need to create user '%s'.", puser);
+        return false;
+    }
+
+    char *sec_groups = u->groups_secondary_given
+        ? RlistJoin(u->groups_secondary, ",") : NULL;
+
+    Seq *argv = SeqNew(16, NULL);
+    SeqAppend(argv, (char *) USERADD);
 
     if (u->uid != NULL && strcmp (u->uid, ""))
     {
-        StringAppend(cmd, " -u \"", sizeof(cmd));
-        StringAppend(cmd, u->uid, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
+        SeqAppend(argv, (char *) "-u");
+        SeqAppend(argv, u->uid);
     }
 
     if (u->description != NULL)
     {
-        StringAppend(cmd, " -c \"", sizeof(cmd));
-        StringAppend(cmd, u->description, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
+        SeqAppend(argv, (char *) "-c");
+        SeqAppend(argv, u->description);
     }
 
     if (u->group_primary != NULL && strcmp (u->group_primary, ""))
     {
         // TODO: Should check that group exists
-        StringAppend(cmd, " -g \"", sizeof(cmd));
-        StringAppend(cmd, u->group_primary, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
+        SeqAppend(argv, (char *) "-g");
+        SeqAppend(argv, u->group_primary);
     }
 
-    if (u->groups_secondary_given)
+    if (sec_groups != NULL)
     {
         // TODO: Should check that groups exist
-        strlcpy(sec_group_args, " -G \"", sizeof(sec_group_args));
-        char sep[2] = { '\0', '\0' };
-        for (Rlist *i = u->groups_secondary; i; i = i->next)
-        {
-            StringAppend(sec_group_args, sep, sizeof(sec_group_args));
-            StringAppend(sec_group_args, RvalScalarValue(i->val), sizeof(sec_group_args));
-            sep[0] = ',';
-        }
-        StringAppend(sec_group_args, "\"", sizeof(sec_group_args));
-        StringAppend(cmd, sec_group_args, sizeof(cmd));
+        SeqAppend(argv, (char *) "-G");
+        SeqAppend(argv, sec_groups);
     }
 
     if (u->home_dir != NULL && strcmp (u->home_dir, ""))
     {
-        StringAppend(cmd, " -d \"", sizeof(cmd));
-        StringAppend(cmd, u->home_dir, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
+        SeqAppend(argv, (char *) "-d");
+        SeqAppend(argv, u->home_dir);
     }
     if (u->shell != NULL && strcmp (u->shell, ""))
     {
-        StringAppend(cmd, " -s \"", sizeof(cmd));
-        StringAppend(cmd, u->shell, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
+        SeqAppend(argv, (char *) "-s");
+        SeqAppend(argv, u->shell);
     }
 
 #ifndef __hpux
@@ -1404,71 +1366,73 @@ static bool DoCreateUserUsingUseradd(const char *puser, const User *u, enum cfop
     {
         // Prevents creation of home_dir.
         // We want home_bundle to do that.
-        StringAppend(cmd, " -M", sizeof(cmd));
+        SeqAppend(argv, (char *) "-M");
     }
 #endif
-    StringAppend(cmd, " ", sizeof(cmd));
-    StringAppend(cmd, puser, sizeof(cmd));
+    // End of options. The user name is an operand, never an option.
+    SeqAppend(argv, (char *) "--");
+    SeqAppend(argv, (char *) puser);
+    SeqAppend(argv, NULL);
 
-    if (action == cfa_warn || DONTDO)
+    Log(LOG_LEVEL_VERBOSE, "Creating user '%s' using useradd.", puser);
+    bool created = ExecuteUserCommand((const char *const *) SeqGetData(argv));
+    SeqDestroy(argv);
+    if (!created)
     {
-        Log(LOG_LEVEL_WARNING, "Need to create user '%s'.", puser);
+        Log(LOG_LEVEL_ERR, "Failed to create user '%s' using useradd.", puser);
+    }
+
+    if (created && sec_groups != NULL)
+    {
+        // Work around issue on AIX. Always set secondary groups a second time, because AIX
+        // likes to assign the primary group as the secondary group as well, even if we didn't
+        // ask for it.
+        const char *mod_argv[] = { USERMOD, "-G", sec_groups, "--", puser, NULL };
+        Log(LOG_LEVEL_VERBOSE, "Setting secondary groups for user '%s' using usermod.", puser);
+        created = ExecuteUserCommand(mod_argv);
+        if (!created)
+        {
+            Log(LOG_LEVEL_ERR, "Failed to set secondary groups for user '%s' using usermod.", puser);
+        }
+    }
+    free(sec_groups);
+
+    if (!created)
+    {
         return false;
     }
-    else
+
+    // Initially, "useradd" may set the password to '!', which confuses our detection for
+    // locked accounts. So reset it to 'x' hash instead, which will never match anything.
+    if (!ChangePassword(puser, "x", PASSWORD_FORMAT_HASH))
     {
-        if (!ExecuteUserCommand(puser, cmd, sizeof(cmd), "creating", "Creating"))
+        return false;
+    }
+
+    if (u->policy == USER_STATE_LOCKED)
+    {
+        if (!SetAccountLocked(puser, "x", true))
         {
             return false;
         }
+    }
 
-        if (u->groups_secondary_given)
+    if (a->havebundle)
+    {
+        const Constraint *method_attrib = PromiseGetConstraint(pp, "home_bundle");
+        if (method_attrib == NULL)
         {
-            // Work around issue on AIX. Always set secondary groups a second time, because AIX
-            // likes to assign the primary group as the secondary group as well, even if we didn't
-            // ask for it.
-            strlcpy(cmd, USERMOD, sizeof(cmd));
-            StringAppend(cmd, sec_group_args, sizeof(cmd));
-            StringAppend(cmd, " ", sizeof(cmd));
-            StringAppend(cmd, puser, sizeof(cmd));
-            if (!ExecuteUserCommand(puser, cmd, sizeof(cmd), "modifying", "Modifying"))
-            {
-                return false;
-            }
-        }
-
-        // Initially, "useradd" may set the password to '!', which confuses our detection for
-        // locked accounts. So reset it to 'x' hash instead, which will never match anything.
-        if (!ChangePassword(puser, "x", PASSWORD_FORMAT_HASH))
-        {
+            Log(LOG_LEVEL_ERR, "Cannot create user (home_bundle not found)");
             return false;
         }
+        VerifyMethod(ctx, method_attrib->rval, a, pp);
+    }
 
-        if (u->policy == USER_STATE_LOCKED)
+    if (u->policy != USER_STATE_LOCKED && u->password != NULL && strcmp (u->password, ""))
+    {
+        if (!ChangePassword(puser, u->password, u->password_format))
         {
-            if (!SetAccountLocked(puser, "x", true))
-            {
-                return false;
-            }
-        }
-
-        if (a->havebundle)
-        {
-            const Constraint *method_attrib = PromiseGetConstraint(pp, "home_bundle");
-            if (method_attrib == NULL)
-            {
-                Log(LOG_LEVEL_ERR, "Cannot create user (home_bundle not found)");
-                return false;
-            }
-            VerifyMethod(ctx, method_attrib->rval, a, pp);
-        }
-
-        if (u->policy != USER_STATE_LOCKED && u->password != NULL && strcmp (u->password, ""))
-        {
-            if (!ChangePassword(puser, u->password, u->password_format))
-            {
-                return false;
-            }
+            return false;
         }
     }
 
@@ -1481,66 +1445,9 @@ static bool DoCreateUserUsingPw(const char *puser, const User *u, enum cfopactio
                          EvalContext *ctx, const Attributes *a, const Promise *pp)
 {
     assert(u != NULL);
-    char cmd[CF_BUFSIZE];
-    char sec_group_args[CF_BUFSIZE];
     if (NULL_OR_EMPTY(puser))
     {
         return false;
-    }
-    strcpy (cmd, PW);
-
-    StringAppend(cmd, " useradd ", sizeof(cmd));
-    StringAppend(cmd, puser, sizeof(cmd));
-
-    if (!NULL_OR_EMPTY(u->uid))
-    {
-        StringAppend(cmd, " -u \"", sizeof(cmd));
-        StringAppend(cmd, u->uid, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
-    }
-
-    if (u->description != NULL)
-    {
-        StringAppend(cmd, " -c \"", sizeof(cmd));
-        StringAppend(cmd, u->description, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
-    }
-
-    if (u->group_primary != NULL && strcmp (u->group_primary, ""))
-    {
-        // TODO: Should check that group exists
-        StringAppend(cmd, " -g \"", sizeof(cmd));
-        StringAppend(cmd, u->group_primary, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
-    }
-
-    if (u->groups_secondary_given)
-    {
-        // TODO: Should check that groups exist
-        strlcpy(sec_group_args, " -G \"", sizeof(sec_group_args));
-        char sep[2] = { '\0', '\0' };
-        for (Rlist *i = u->groups_secondary; i != NULL; i = i->next)
-        {
-            StringAppend(sec_group_args, sep, sizeof(sec_group_args));
-            StringAppend(sec_group_args, RvalScalarValue(i->val), sizeof(sec_group_args));
-            sep[0] = ',';
-        }
-        StringAppend(sec_group_args, "\"", sizeof(sec_group_args));
-        StringAppend(cmd, sec_group_args, sizeof(cmd));
-    }
-
-    if (u->home_dir != NULL && strcmp(u->home_dir, ""))
-    {
-        StringAppend(cmd, " -d \"", sizeof(cmd));
-        StringAppend(cmd, u->home_dir, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
-    }
-
-    if (u->shell != NULL && strcmp (u->shell, ""))
-    {
-        StringAppend(cmd, " -s \"", sizeof(cmd));
-        StringAppend(cmd, u->shell, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
     }
 
     if (action == cfa_warn || DONTDO)
@@ -1548,43 +1455,93 @@ static bool DoCreateUserUsingPw(const char *puser, const User *u, enum cfopactio
         Log(LOG_LEVEL_WARNING, "Need to create user '%s'", puser);
         return false;
     }
-    else
+
+    char *sec_groups = u->groups_secondary_given
+        ? RlistJoin(u->groups_secondary, ",") : NULL;
+
+    Seq *argv = SeqNew(16, NULL);
+    SeqAppend(argv, (char *) PW);
+    SeqAppend(argv, (char *) "useradd");
+    SeqAppend(argv, (char *) puser);
+
+    if (!NULL_OR_EMPTY(u->uid))
     {
-        if (!ExecuteUserCommand(puser, cmd, sizeof(cmd), "creating", "Creating"))
+        SeqAppend(argv, (char *) "-u");
+        SeqAppend(argv, u->uid);
+    }
+
+    if (u->description != NULL)
+    {
+        SeqAppend(argv, (char *) "-c");
+        SeqAppend(argv, u->description);
+    }
+
+    if (u->group_primary != NULL && strcmp (u->group_primary, ""))
+    {
+        // TODO: Should check that group exists
+        SeqAppend(argv, (char *) "-g");
+        SeqAppend(argv, u->group_primary);
+    }
+
+    if (sec_groups != NULL)
+    {
+        // TODO: Should check that groups exist
+        SeqAppend(argv, (char *) "-G");
+        SeqAppend(argv, sec_groups);
+    }
+
+    if (u->home_dir != NULL && strcmp(u->home_dir, ""))
+    {
+        SeqAppend(argv, (char *) "-d");
+        SeqAppend(argv, u->home_dir);
+    }
+
+    if (u->shell != NULL && strcmp (u->shell, ""))
+    {
+        SeqAppend(argv, (char *) "-s");
+        SeqAppend(argv, u->shell);
+    }
+    SeqAppend(argv, NULL);
+
+    Log(LOG_LEVEL_VERBOSE, "Creating user '%s' using pw.", puser);
+    bool created = ExecuteUserCommand((const char *const *) SeqGetData(argv));
+    SeqDestroy(argv);
+    free(sec_groups);
+    if (!created)
+    {
+        Log(LOG_LEVEL_ERR, "Failed to create user '%s' using pw.", puser);
+        return false;
+    }
+
+    if (!ChangePassword(puser, "x", PASSWORD_FORMAT_HASH))
+    {
+        return false;
+    }
+
+    if (u->policy == USER_STATE_LOCKED)
+    {
+        if (!SetAccountLocked(puser, "x", true))
         {
             return false;
         }
+    }
 
-        if (!ChangePassword(puser, "x", PASSWORD_FORMAT_HASH))
+    if (a->havebundle)
+    {
+        const Constraint *method_attrib = PromiseGetConstraint(pp, "home_bundle");
+        if (method_attrib == NULL)
         {
+            Log(LOG_LEVEL_ERR, "Cannot create user (home_bundle not found)");
             return false;
         }
+        VerifyMethod(ctx, method_attrib->rval, a, pp);
+    }
 
-        if (u->policy == USER_STATE_LOCKED)
+    if (u->policy != USER_STATE_LOCKED && u->password != NULL && strcmp (u->password, ""))
+    {
+        if (!ChangePassword(puser, u->password, u->password_format))
         {
-            if (!SetAccountLocked(puser, "x", true))
-            {
-                return false;
-            }
-        }
-
-        if (a->havebundle)
-        {
-            const Constraint *method_attrib = PromiseGetConstraint(pp, "home_bundle");
-            if (method_attrib == NULL)
-            {
-                Log(LOG_LEVEL_ERR, "Cannot create user (home_bundle not found)");
-                return false;
-            }
-            VerifyMethod(ctx, method_attrib->rval, a, pp);
-        }
-
-        if (u->policy != USER_STATE_LOCKED && u->password != NULL && strcmp (u->password, ""))
-        {
-            if (!ChangePassword(puser, u->password, u->password_format))
-            {
-                return false;
-            }
+            return false;
         }
     }
 
@@ -1609,12 +1566,7 @@ static bool DoCreateUser(const char *puser, const User *u, enum cfopaction actio
 #ifdef HAVE_PW
 static bool DoRemoveUserUsingPw (const char *puser, enum cfopaction action)
 {
-    char cmd[CF_BUFSIZE];
-
-    strcpy(cmd, PW);
-
-    StringAppend(cmd, " userdel ", sizeof(cmd));
-    StringAppend(cmd, puser, sizeof(cmd));
+    const char *argv[] = { PW, "userdel", puser, NULL };
 
     if (action == cfa_warn || DONTDO)
     {
@@ -1622,19 +1574,21 @@ static bool DoRemoveUserUsingPw (const char *puser, enum cfopaction action)
         return false;
     }
 
-    return ExecuteUserCommand(puser, cmd, sizeof(cmd), "removing", "Removing");
+    Log(LOG_LEVEL_VERBOSE, "Removing user '%s' using pw.", puser);
+    if (!ExecuteUserCommand(argv))
+    {
+        Log(LOG_LEVEL_ERR, "Failed to remove user '%s' using pw.", puser);
+        return false;
+    }
+
+    return true;
 }
 #endif
 
 #ifdef HAVE_USERDEL
 static bool DoRemoveUserUsingUserdel (const char *puser, enum cfopaction action)
 {
-    char cmd[CF_BUFSIZE];
-
-    strcpy (cmd, USERDEL);
-
-    StringAppend(cmd, " ", sizeof(cmd));
-    StringAppend(cmd, puser, sizeof(cmd));
+    const char *argv[] = { USERDEL, "--", puser, NULL };
 
     if (action == cfa_warn || DONTDO)
     {
@@ -1642,7 +1596,14 @@ static bool DoRemoveUserUsingUserdel (const char *puser, enum cfopaction action)
         return false;
     }
 
-    return ExecuteUserCommand(puser, cmd, sizeof(cmd), "removing", "Removing");
+    Log(LOG_LEVEL_VERBOSE, "Removing user '%s' using userdel.", puser);
+    if (!ExecuteUserCommand(argv))
+    {
+        Log(LOG_LEVEL_ERR, "Failed to remove user '%s' using userdel.", puser);
+        return false;
+    }
+
+    return true;
 }
 #endif
 
@@ -1661,51 +1622,6 @@ static bool DoRemoveUser (const char *puser, enum cfopaction action)
 static bool DoModifyUser (const char *puser, const User *u, const struct passwd *passwd_info, uint32_t changemap, enum cfopaction action, StringSet *groups_to_set)
 {
     assert(u != NULL);
-    char cmd[CF_BUFSIZE];
-
-#ifdef HAVE_PW
-    strcpy (cmd, PW);
-    StringAppend(cmd, " usermod -n \"", sizeof(cmd));
-    StringAppend(cmd, puser, sizeof(cmd));
-    StringAppend(cmd, "\" ", sizeof(cmd));
-#else
-    strcpy (cmd, USERMOD);
-#endif
-
-    if (CFUSR_CHECKBIT (changemap, i_uid) != 0)
-    {
-        StringAppend(cmd, " -u \"", sizeof(cmd));
-        StringAppend(cmd, u->uid, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
-    }
-
-    if (CFUSR_CHECKBIT (changemap, i_comment) != 0)
-    {
-        StringAppend(cmd, " -c \"", sizeof(cmd));
-        StringAppend(cmd, u->description, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
-    }
-
-    if (CFUSR_CHECKBIT (changemap, i_group) != 0)
-    {
-        StringAppend(cmd, " -g \"", sizeof(cmd));
-        StringAppend(cmd, u->group_primary, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
-    }
-
-    if (CFUSR_CHECKBIT (changemap, i_home) != 0)
-    {
-        StringAppend(cmd, " -d \"", sizeof(cmd));
-        StringAppend(cmd, u->home_dir, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
-    }
-
-    if (CFUSR_CHECKBIT (changemap, i_shell) != 0)
-    {
-        StringAppend(cmd, " -s \"", sizeof(cmd));
-        StringAppend(cmd, u->shell, sizeof(cmd));
-        StringAppend(cmd, "\"", sizeof(cmd));
-    }
 
     if (CFUSR_CHECKBIT (changemap, i_password) != 0)
     {
@@ -1755,36 +1671,83 @@ static bool DoModifyUser (const char *puser, const User *u, const struct passwd 
         }
     }
 
-    if (CFUSR_CHECKBIT (changemap, i_groups) != 0)
-    {
-        StringAppend(cmd, " -G \"", sizeof(cmd));
-        Buffer *buf = BufferNew();
-        buf = StringSetToBuffer(groups_to_set, ',');
-        StringAppend(cmd, buf->buffer, sizeof(cmd));
-        BufferDestroy(buf);
-        StringAppend(cmd, "\" ", sizeof(cmd));
-    }
-#ifndef HAVE_PW
-        StringAppend(cmd, " ", sizeof(cmd));
-        StringAppend(cmd, puser, sizeof(cmd));
-#endif
     // If password and locking were the only things changed, don't run the command.
     CFUSR_CLEARBIT(changemap, i_password);
     CFUSR_CLEARBIT(changemap, i_locked);
     if (action == cfa_warn || DONTDO)
     {
-        Log(LOG_LEVEL_WARNING, "Need to update user attributes (command '%s').", cmd);
+        Log(LOG_LEVEL_WARNING, "Need to update user attributes for user '%s'.", puser);
         return false;
     }
-    else if (changemap != 0)
+    if (changemap == 0)
     {
-
-        if (!ExecuteUserCommand(puser, cmd, sizeof(cmd), "modifying", "Modifying"))
-        {
-            return false;
-        }
+        return true;
     }
-    return true;
+
+    char *sec_groups = NULL;
+
+    Seq *argv = SeqNew(16, NULL);
+#ifdef HAVE_PW
+    SeqAppend(argv, (char *) PW);
+    SeqAppend(argv, (char *) "usermod");
+    SeqAppend(argv, (char *) "-n");
+    SeqAppend(argv, (char *) puser);
+#else
+    SeqAppend(argv, (char *) USERMOD);
+#endif
+
+    if (CFUSR_CHECKBIT (changemap, i_uid) != 0)
+    {
+        SeqAppend(argv, (char *) "-u");
+        SeqAppend(argv, u->uid);
+    }
+
+    if (CFUSR_CHECKBIT (changemap, i_comment) != 0)
+    {
+        SeqAppend(argv, (char *) "-c");
+        SeqAppend(argv, u->description);
+    }
+
+    if (CFUSR_CHECKBIT (changemap, i_group) != 0)
+    {
+        SeqAppend(argv, (char *) "-g");
+        SeqAppend(argv, u->group_primary);
+    }
+
+    if (CFUSR_CHECKBIT (changemap, i_home) != 0)
+    {
+        SeqAppend(argv, (char *) "-d");
+        SeqAppend(argv, u->home_dir);
+    }
+
+    if (CFUSR_CHECKBIT (changemap, i_shell) != 0)
+    {
+        SeqAppend(argv, (char *) "-s");
+        SeqAppend(argv, u->shell);
+    }
+
+    if (CFUSR_CHECKBIT (changemap, i_groups) != 0)
+    {
+        sec_groups = BufferClose(StringSetToBuffer(groups_to_set, ','));
+        SeqAppend(argv, (char *) "-G");
+        SeqAppend(argv, sec_groups);
+    }
+#ifndef HAVE_PW
+    // End of options. The user name is an operand, never an option.
+    SeqAppend(argv, (char *) "--");
+    SeqAppend(argv, (char *) puser);
+#endif
+    SeqAppend(argv, NULL);
+
+    Log(LOG_LEVEL_VERBOSE, "Modifying attributes of user '%s'.", puser);
+    bool modified = ExecuteUserCommand((const char *const *) SeqGetData(argv));
+    SeqDestroy(argv);
+    free(sec_groups);
+    if (!modified)
+    {
+        Log(LOG_LEVEL_ERR, "Failed to modify attributes of user '%s'.", puser);
+    }
+    return modified;
 }
 
 #ifdef __FreeBSD__

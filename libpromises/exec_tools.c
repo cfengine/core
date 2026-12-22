@@ -129,6 +129,15 @@ bool GetExecOutput(const char *command, char **buffer, size_t *buffer_size, Shel
 
 /**********************************************************************/
 
+void CloseInheritedFDs(void)
+{
+#ifndef __MINGW32__
+    closefrom(STDERR_FILENO + 1);
+#endif
+}
+
+/**********************************************************************/
+
 void ActAsDaemon()
 {
     int fd;

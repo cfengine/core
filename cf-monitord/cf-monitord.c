@@ -109,8 +109,8 @@ static const struct option OPTIONS[] =
 static const char *const HINTS[] =
 {
     "Print the help message",
-    "Enable debugging output",
-    "Output verbose information about the behaviour of cf-monitord",
+    "Enable debugging output and run in foreground",
+    "Output verbose information about the behaviour of cf-monitord and run in foreground",
     "All talk and no action mode - make no changes, only inform of promises not kept",
     "Output the version of the software",
     "Ignore system lock",

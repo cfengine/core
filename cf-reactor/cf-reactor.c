@@ -98,7 +98,7 @@ static const char *const HINTS[] =
     "Print basic information about actions being taken",
     "Log timestamps on each line of log output",
     "Print the man page",
-    "Output verbose information about the behaviour of the agent",
+    "Output verbose information about the behaviour of the agent and run in foreground",
     "Output the version of the software",
     NULL
 };

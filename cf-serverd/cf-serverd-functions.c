@@ -116,8 +116,8 @@ static const char *const HINTS[] =
 {
     "Print the help message",
     "Specify how detailed logs should be. Possible values: 'error', 'warning', 'notice', 'info', 'verbose', 'debug'",
-    "Enable debugging output",
-    "Output verbose information about the behaviour of the agent",
+    "Enable debugging output and run in foreground",
+    "Output verbose information about the behaviour of the agent and run in foreground",
     "Output the version of the software",
     "Specify an alternative input file than the default. This option is overridden by FILE if supplied as argument.",
     "Define a list of comma separated classes to be defined at the start of execution",

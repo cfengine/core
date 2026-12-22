@@ -301,6 +301,51 @@ int TLSClientIdentificationDialog(ConnectionInfo *conn_info,
     return 1;
 }
 
+/* BIO_set_callback_ex() was added in OpenSSL 1.1.1 */
+#if OPENSSL_VERSION_NUMBER >= 0x10101000L
+#define HAVE_BIO_CALLBACK_EX 1
+#endif
+
+#ifdef HAVE_BIO_CALLBACK_EX
+/**
+ * Fails socket I/O once the connection is past its deadline.
+ *
+ * The socket timeouts restart with every byte the peer sends, and OpenSSL
+ * loops over recv() internally, so this is the only place to stop a peer that
+ * keeps trickling data.
+ */
+static long DeadlineBIOCallback(BIO *bio, int oper,
+                                ARG_UNUSED const char *argp,
+                                ARG_UNUSED size_t len,
+                                ARG_UNUSED int argi,
+                                ARG_UNUSED long argl,
+                                int ret,
+                                ARG_UNUSED size_t *processed)
+{
+    if (oper != BIO_CB_READ && oper != BIO_CB_WRITE)
+    {
+        return ret;
+    }
+
+    ConnectionInfo *conn_info = (ConnectionInfo *) BIO_get_callback_arg(bio);
+    if (conn_info == NULL || !ConnectionInfoIsPastDeadline(conn_info))
+    {
+        return ret;
+    }
+
+    if (conn_info->status != CONNECTIONINFO_STATUS_BROKEN)
+    {
+        Log(LOG_LEVEL_ERR, "Connection exceeded its time limit, giving up");
+        conn_info->status = CONNECTIONINFO_STATUS_BROKEN;
+    }
+
+    /* Leftover retry flags would make this look like a temporary error. */
+    BIO_clear_retry_flags(bio);
+    errno = ETIMEDOUT;
+    return -1;
+}
+#endif
+
 /**
  * We directly initiate a TLS handshake with the server. If the server is old
  * version (does not speak TLS) the connection will be denied.
@@ -333,6 +378,19 @@ int TLSTry(ConnectionInfo *conn_info)
 
     /* Initiate the TLS handshake over the already open TCP socket. */
     SSL_set_fd(conn_info->ssl, conn_info->sd);
+
+    if (conn_info->deadline != 0)
+    {
+#ifdef HAVE_BIO_CALLBACK_EX
+        /* SSL_set_fd() uses the same BIO for reading and writing. */
+        BIO *bio = SSL_get_rbio(conn_info->ssl);
+        BIO_set_callback_arg(bio, (char *) conn_info);
+        BIO_set_callback_ex(bio, DeadlineBIOCallback);
+#else
+        Log(LOG_LEVEL_VERBOSE,
+            "Connection time limit is not supported with this OpenSSL version");
+#endif
+    }
 
     bool connected = false;
     bool should_retry = true;

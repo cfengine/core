@@ -40,6 +40,7 @@ AgentConnection *NewAgentConn(const char *server, const char *port,
 {
     AgentConnection *conn = xcalloc(1, sizeof(AgentConnection));
     conn->conn_info = ConnectionInfoNew();
+    ConnectionInfoSetTimeLimit(conn->conn_info, flags.time_limit);
     conn->this_server = xstrdup(server);
     conn->this_port = (port == NULL) ? NULL : xstrdup(port);
     conn->flags = flags;

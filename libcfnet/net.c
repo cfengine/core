@@ -308,14 +308,6 @@ uint32_t bwlimit_kbytes = 0; /* desired limit, in kB/s */
  *  @param tosend Length of current packet being sent out (in bytes)
  */
 
-#ifdef CLOCK_MONOTONIC
-# define PREFERRED_CLOCK CLOCK_MONOTONIC
-#else
-/* Some OS-es don't have monotonic clock, but we can still use the
- * next available one */
-# define PREFERRED_CLOCK CLOCK_REALTIME
-#endif
-
 void EnforceBwLimit(int tosend)
 {
     if (!bwlimit_kbytes)
@@ -553,7 +545,7 @@ int SocketConnect(const char *host, const char *port,
 
 /**
  * Tries to connect for #timeout_ms milliseconds. On success sets the recv()
- * timeout to #timeout_ms as well.
+ * and send() timeouts to #timeout_ms as well.
  *
  * @param #timeout_ms How long to wait for connect(), if zero wait forever.
  * @return true on success, false otherwise.
@@ -664,6 +656,7 @@ bool TryConnect(int sd, unsigned long timeout_ms,
     if (timeout_ms > 0)
     {
         SetReceiveTimeout(sd, timeout_ms);
+        SetSendTimeout(sd, timeout_ms);
     }
 
     return true;
@@ -677,17 +670,16 @@ bool TryConnect(int sd, unsigned long timeout_ms,
 
 
 
-/**
- * Set timeout for recv(), in milliseconds.
- * @param ms must be > 0.
- */
-int SetReceiveTimeout(int fd, unsigned long ms)
+static int SetSocketTimeout(int fd, int option, unsigned long ms)
 {
     assert(ms > 0);
+    assert(option == SO_RCVTIMEO || option == SO_SNDTIMEO);
 
-    Log(LOG_LEVEL_VERBOSE, "Setting socket timeout to %lu seconds.", ms/1000);
+    const char *const direction = (option == SO_RCVTIMEO) ? "receive" : "send";
+    Log(LOG_LEVEL_VERBOSE, "Setting socket %s timeout to %lu seconds.",
+        direction, ms / 1000);
 
-/* On windows SO_RCVTIMEO is set by a DWORD indicating the timeout in
+/* On windows the timeout is set by a DWORD indicating the timeout in
  * milliseconds, on UNIX it's a struct timeval. */
 
 #if !defined(__MINGW32__)
@@ -695,17 +687,36 @@ int SetReceiveTimeout(int fd, unsigned long ms)
         .tv_sec = ms / 1000,
         .tv_usec = (ms % 1000) * 1000
     };
-    int ret = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    int ret = setsockopt(fd, SOL_SOCKET, option, &tv, sizeof(tv));
 #else
-    int ret = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &ms, sizeof(ms));
+    int ret = setsockopt(fd, SOL_SOCKET, option, &ms, sizeof(ms));
 #endif
 
     if (ret != 0)
     {
         Log(LOG_LEVEL_VERBOSE,
-            "Failed to set socket timeout to %lu milliseconds.", ms);
+            "Failed to set socket %s timeout to %lu milliseconds.",
+            direction, ms);
         return -1;
     }
 
     return 0;
+}
+
+/**
+ * Set timeout for recv(), in milliseconds.
+ * @param ms must be > 0.
+ */
+int SetReceiveTimeout(int fd, unsigned long ms)
+{
+    return SetSocketTimeout(fd, SO_RCVTIMEO, ms);
+}
+
+/**
+ * Set timeout for send(), in milliseconds.
+ * @param ms must be > 0.
+ */
+int SetSendTimeout(int fd, unsigned long ms)
+{
+    return SetSocketTimeout(fd, SO_SNDTIMEO, ms);
 }

@@ -58,16 +58,25 @@ typedef struct
     bool            force_ipv4       : 1;
     bool            trust_server     : 1;
     bool            off_the_record   : 1;
+    unsigned int    time_limit; /* in seconds, 0 means no limit (TLS only) */
 } ConnectionFlags;
 
 static inline bool ConnectionFlagsEqual(const ConnectionFlags *f1,
                                         const ConnectionFlags *f2)
 {
+    assert(f1 != NULL);
+    assert(f2 != NULL);
+    if (f1 == NULL || f2 == NULL)
+    {
+        return false;
+    }
+
     if (f1->protocol_version == f2->protocol_version &&
         f1->cache_connection == f2->cache_connection &&
         f1->force_ipv4 == f2->force_ipv4 &&
         f1->trust_server == f2->trust_server &&
-        f1->off_the_record == f2->off_the_record)
+        f1->off_the_record == f2->off_the_record &&
+        f1->time_limit == f2->time_limit)
     {
         return true;
     }

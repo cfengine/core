@@ -26,6 +26,7 @@
 #include <cfnet.h>
 #include <refcount.h>
 #include <connection_info.h>
+#include <net.h>                                         /* PREFERRED_CLOCK */
 
 
 ConnectionInfo *ConnectionInfoNew(void)
@@ -166,4 +167,39 @@ const char *ConnectionInfoPrintableKeyHash(ConnectionInfo *info)
     assert(info != NULL);
 
     return info ? KeyPrintableHash(info->remote_key) : NULL;
+}
+
+static time_t PreferredClockSeconds(void)
+{
+    struct timespec now = { 0 };
+    clock_gettime(PREFERRED_CLOCK, &now);
+    return now.tv_sec;
+}
+
+/**
+ * Limit the total lifetime of a connection, no matter how active the peer is.
+ *
+ * @param seconds Time limit counted from now, 0 removes the limit.
+ * @note Must be set before TLSTry(), only TLS connections honor it.
+ */
+void ConnectionInfoSetTimeLimit(ConnectionInfo *info, unsigned int seconds)
+{
+    assert(info != NULL);
+
+    if (info == NULL)
+    {
+        return;
+    }
+    info->deadline = (seconds > 0) ? PreferredClockSeconds() + seconds : 0;
+}
+
+bool ConnectionInfoIsPastDeadline(const ConnectionInfo *info)
+{
+    assert(info != NULL);
+
+    if (info == NULL || info->deadline == 0)
+    {
+        return false;
+    }
+    return PreferredClockSeconds() >= info->deadline;
 }

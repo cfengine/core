@@ -157,6 +157,7 @@ check_PROGRAMS = \
 	iteration_test \
 	protocol_recv_overflow_test \
 	client_code_test \
+	connection_deadline_test \
 	watcher_test \
 	file_watcher_test \
 	package_watcher_test \

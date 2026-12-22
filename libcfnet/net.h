@@ -31,6 +31,14 @@
 #include <cfnet.h>
 
 
+#ifdef CLOCK_MONOTONIC
+# define PREFERRED_CLOCK CLOCK_MONOTONIC
+#else
+/* Some OS-es don't have monotonic clock, but we can still use the
+ * next available one */
+# define PREFERRED_CLOCK CLOCK_REALTIME
+#endif
+
 extern uint32_t bwlimit_kbytes;
 
 
@@ -38,6 +46,7 @@ int SendTransaction(ConnectionInfo *conn_info, const char *buffer, int len, char
 int ReceiveTransaction(ConnectionInfo *conn_info, char *buffer, int *more);
 
 int SetReceiveTimeout(int fd, unsigned long ms);
+int SetSendTimeout(int fd, unsigned long ms);
 
 int SocketConnect(const char *host, const char *port,
                   unsigned int connect_timeout, bool force_ipv4,

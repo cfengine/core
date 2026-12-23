@@ -63,6 +63,7 @@ struct ConnectionInfo {
     socklen_t ss_len;
     struct sockaddr_storage ss;
     bool is_call_collect;       /* Maybe replace with a bitfield later ... */
+    time_t deadline;            /* On PREFERRED_CLOCK, 0 means no deadline */
 };
 
 typedef struct ConnectionInfo ConnectionInfo;
@@ -156,6 +157,9 @@ const unsigned char *ConnectionInfoBinaryKeyHash(ConnectionInfo *info, unsigned 
   @return Returns a printable representation of the hash. The string is '\0' terminated or NULL in case of failure.
   */
 const char *ConnectionInfoPrintableKeyHash(ConnectionInfo *info);
+
+void ConnectionInfoSetTimeLimit(ConnectionInfo *info, unsigned int seconds);
+bool ConnectionInfoIsPastDeadline(const ConnectionInfo *info);
 
 
 #endif // CONNECTION_INFO_H

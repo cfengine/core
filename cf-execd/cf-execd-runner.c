@@ -25,6 +25,10 @@
 #include <cf3.defs.h>
 #include <cf-execd-runner.h>
 
+#ifndef __MINGW32__
+# include <sys/wait.h>                                             /* waitid */
+#endif
+
 #include <files_names.h>
 #include <files_interfaces.h>
 #include <string_lib.h>
@@ -278,28 +282,35 @@ void LocalExec(const ExecConfig *config)
                 /* The agent command is executed in a shell. Trying to kill the
                  * shell may end up sending it SIGKILL which is not propagated
                  * to the subprocesses of the shell and thus the cf-agent
-                 * process. The shell, however, creates a new process group
-                 * (with the PGID equal to the PID of the child process) for the
-                 * agent which then allows us to kill the whole process group
-                 * here. */
+                 * process. The agent, however, calls setsid() and thus leads
+                 * its own process group (PGID equal to its PID) which then
+                 * allows us to kill the whole process group here. */
 
-                /* We need to determine the PID of the agent (and thus its
-                 * process group) first.*/
-                ClearProcessTable();
-                if (LoadProcessTable())
+                /* Some shells (e.g. bash) replace themselves with the last
+                 * command instead of forking. The process we started is then
+                 * the agent itself, leading its own process group, and its
+                 * children are not what we want to kill (CFE-4758). The shell
+                 * never leads a process group, it stays in ours. */
+                if (getpgid(pid_shell) != pid_shell)
                 {
-                    ProcessSelect ps = PROCESS_SELECT_INIT;
-                    ps.min_ppid = pid_shell;
-                    ps.max_ppid = pid_shell;
-                    Item *procs = SelectProcesses(".*" /* any command */, &ps, true /* apply ps */);
-                    if (procs != NULL)
+                    /* We need to determine the PID of the agent (and thus its
+                     * process group) first.*/
+                    ClearProcessTable();
+                    if (LoadProcessTable())
                     {
-                        pid_to_kill = procs->counter;
+                        ProcessSelect ps = PROCESS_SELECT_INIT;
+                        ps.min_ppid = pid_shell;
+                        ps.max_ppid = pid_shell;
+                        Item *procs = SelectProcesses(".*" /* any command */, &ps, true /* apply ps */);
+                        if (procs != NULL)
+                        {
+                            pid_to_kill = procs->counter;
 
-                        /* There should only be one child process of the shell
-                         * running by default. But it doesn't apply to all
-                         * values of exec_command in general. */
-                        assert(procs->next == NULL);
+                            /* There should only be one child process of the shell
+                             * running by default. But it doesn't apply to all
+                             * values of exec_command in general. */
+                            assert(procs->next == NULL);
+                        }
                     }
                 }
 
@@ -313,6 +324,18 @@ void LocalExec(const ExecConfig *config)
                 }
 #endif
                 ProcessSignalTerminate(pid_to_kill);
+
+#ifndef __MINGW32__
+                /* The shell may go on with the next command of exec_command,
+                 * which needs the same timeout. WNOWAIT leaves the reaping of
+                 * the shell to cf_pclose(). */
+                siginfo_t info = { 0 };
+                if (waitid(P_PID, pid_shell, &info, WEXITED | WNOHANG | WNOWAIT) == 0
+                    && info.si_pid == 0)
+                {
+                    continue;
+                }
+#endif
             }
             else
             {

@@ -1,0 +1,68 @@
+# CFE-4758
+# Ensure that agent_expireafter applies to each of the commands in exec_command,
+# not only to the first one that hangs.
+body common control
+{
+  inputs => { "../../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+}
+
+bundle agent init
+{
+  vars:
+    "agents" slist => { "FIRST", "SECOND" };
+
+    # Prints nothing for longer than agent_expireafter
+    "policy[$(agents)]"
+      string => 'bundle agent __main__
+{
+  commands:
+    "$(G.touch) $(G.testdir)/$(agents)_STARTED";
+    "$(G.sleep) 90";
+    "$(G.touch) $(G.testdir)/$(agents)_SURVIVED";
+}
+';
+
+  files:
+    "$(G.testdir)/$(agents).cf"
+      create => "true",
+      perms => m(600),
+      content => "$(policy[$(agents)])";
+
+  methods:
+    "any" usebundle => dcs_fini("$(G.testdir)/$(agents)_STARTED");
+    "any" usebundle => dcs_fini("$(G.testdir)/$(agents)_SURVIVED");
+}
+
+bundle agent test
+{
+  meta:
+    "description"
+      string => "agent_expireafter stops each hanging agent in exec_command";
+
+    "test_skip_unsupported"
+      string => "windows",
+      comment => "exec_command is written for a POSIX shell";
+
+  commands:
+    # Returns when both agents are gone, so about two minutes
+    "$(sys.cf_execd) --once -f $(this.promise_dirname)/expire_twice.execd.srv";
+}
+
+bundle agent check
+{
+  classes:
+    "first_started" expression => fileexists("$(G.testdir)/FIRST_STARTED");
+    "first_survived" expression => fileexists("$(G.testdir)/FIRST_SURVIVED");
+    "second_started" expression => fileexists("$(G.testdir)/SECOND_STARTED");
+    "second_survived" expression => fileexists("$(G.testdir)/SECOND_SURVIVED");
+
+  methods:
+    "any"
+      usebundle => dcs_passif_expected(
+        "first_started,second_started",
+        "first_survived,second_survived",
+        "$(this.promise_filename)"
+      ),
+      inherit => "true";
+}

@@ -1,0 +1,64 @@
+# CFE-4758
+# Ensure that agent_expireafter stops the agent when the shell running
+# exec_command replaces itself with the agent, like bash does for the last
+# command. 'exec' is used to get the same behavior from all shells.
+body common control
+{
+  inputs => { "../../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+}
+
+bundle agent init
+{
+  vars:
+    # Prints nothing for longer than agent_expireafter. The last command is only
+    # reached if cf-execd stopped the sleep, but not the agent.
+    "hanging_policy"
+      string => 'bundle agent __main__
+{
+  commands:
+    "$(G.touch) $(G.testdir)/AGENT_STARTED";
+    "$(G.sleep) 300";
+    "$(G.touch) $(G.testdir)/AGENT_SURVIVED";
+}
+';
+
+  files:
+    "$(G.testdir)/hang.cf"
+      create => "true",
+      perms => m(600),
+      content => "$(hanging_policy)";
+
+  methods:
+    "any" usebundle => dcs_fini("$(G.testdir)/AGENT_STARTED");
+    "any" usebundle => dcs_fini("$(G.testdir)/AGENT_SURVIVED");
+}
+
+bundle agent test
+{
+  meta:
+    "description"
+      string => "agent_expireafter stops an agent that replaced the shell";
+
+    "test_skip_unsupported"
+      string => "windows",
+      comment => "There is no shell to replace on Windows";
+
+  commands:
+    # Returns when the agent is gone, so about a minute (agent_expireafter)
+    "$(sys.cf_execd) --once -f $(this.promise_dirname)/expireafter.execd.srv";
+}
+
+bundle agent check
+{
+  classes:
+    "agent_started" expression => fileexists("$(G.testdir)/AGENT_STARTED");
+    "agent_survived" expression => fileexists("$(G.testdir)/AGENT_SURVIVED");
+
+  methods:
+    "any"
+      usebundle => dcs_passif_expected(
+        "agent_started", "agent_survived", "$(this.promise_filename)"
+      ),
+      inherit => "true";
+}

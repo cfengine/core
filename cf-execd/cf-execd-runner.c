@@ -129,15 +129,23 @@ static void ConstructFailsafeCommand(bool scheduled_run, char *buffer)
 static bool IsReadReady(int fd, int timeout_sec)
 {
     fd_set  rset;
-    FD_ZERO(&rset);
-    FD_SET(fd, &rset);
-
     struct timeval tv = {
         .tv_sec = timeout_sec,
         .tv_usec = 0,
     };
 
-    int ret = select(fd + 1, &rset, NULL, NULL, &tv);
+    int ret;
+    do
+    {
+        FD_ZERO(&rset);
+        FD_SET(fd, &rset);
+        ret = select(fd + 1, &rset, NULL, NULL, &tv);
+    } while (ret < 0 && errno == EINTR && !IsPendingTermination());
+
+    if (ret < 0 && errno == EINTR)
+    {
+        return false; /* told to terminate, not an error */
+    }
 
     if(ret < 0)
     {
@@ -168,6 +176,13 @@ static bool IsReadReady(int fd, int timeout_sec)
 
 void LocalExec(const ExecConfig *config)
 {
+    assert(config != NULL);
+    if (config == NULL)
+    {
+        Log(LOG_LEVEL_ERR, "No executor configuration, unable to run exec_command");
+        return;
+    }
+
     time_t starttime = time(NULL);
 
     void *thread_name = ThreadUniqueName();
@@ -256,14 +271,25 @@ void LocalExec(const ExecConfig *config)
         if (!IsReadReady(fileno(pp),
                          config->agent_expireafter * SECONDS_PER_MINUTE))
         {
-            char errmsg[] =
-                "cf-execd: timeout waiting for output from agent"
-                " (agent_expireafter=%d) - terminating it\n";
+            if (IsPendingTermination())
+            {
+                const char *const msg =
+                    "cf-execd: received a termination signal"
+                    " - terminating the agent";
+                fprintf(fp, "%s\n", msg);
+                Log(LOG_LEVEL_NOTICE, "%s", msg);
+            }
+            else
+            {
+                char errmsg[] =
+                    "cf-execd: timeout waiting for output from agent"
+                    " (agent_expireafter=%d) - terminating it\n";
 
-            fprintf(fp, errmsg, config->agent_expireafter);
-            /* Trim '\n' before Log()ing. */
-            errmsg[strlen(errmsg) - 1] = '\0';
-            Log(LOG_LEVEL_NOTICE, errmsg, config->agent_expireafter);
+                fprintf(fp, errmsg, config->agent_expireafter);
+                /* Trim '\n' before Log()ing. */
+                errmsg[strlen(errmsg) - 1] = '\0';
+                Log(LOG_LEVEL_NOTICE, errmsg, config->agent_expireafter);
+            }
             count++;
 
             pid_t pid_shell;
@@ -301,6 +327,16 @@ void LocalExec(const ExecConfig *config)
                          * values of exec_command in general. */
                         assert(procs->next == NULL);
                     }
+                }
+
+                /* Stop the shell first, or it starts the next command in
+                 * exec_command once the agent is gone. SIGTERM because the
+                 * shell may have replaced itself with the agent. */
+                if (pid_to_kill != pid_shell && kill(pid_shell, SIGTERM) == -1)
+                {
+                    Log(LOG_LEVEL_ERR,
+                        "Could not send SIGTERM to shell with pid '%jd'. (kill: %s)",
+                        (intmax_t) pid_shell, GetErrorStr());
                 }
 
                 /* kill(-pid) is actually kill(pgid=pid) and kill(pid, 0) just

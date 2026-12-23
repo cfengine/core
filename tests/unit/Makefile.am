@@ -141,6 +141,7 @@ check_PROGRAMS = \
 	files_properties_test \
 	simulate_mode_test \
 	protocol_test \
+	file_stream_test \
 	mon_cpu_test \
 	mon_load_test \
 	mon_processes_test \

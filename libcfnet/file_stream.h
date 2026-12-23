@@ -90,7 +90,8 @@ bool FileStreamServe(SSL *conn, const char *filename);
  * @brief Fetch a file using the stream API
  *
  * @param conn The SSL connection object
- * @param basis The name of the basis file
+ * @param basis The name of the basis file. It does not have to exist, and is
+ *              never created.
  * @param dest The name of the destination file
  * @param perms The desired permissions of the destination file
  * @param print_stats Print performance statistics

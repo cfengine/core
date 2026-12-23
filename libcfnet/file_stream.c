@@ -27,6 +27,7 @@
 #include "file_stream.h"
 
 #include <librsync.h>
+#include <cf3.defs.h>
 #include <definitions.h>
 #include <logging.h>
 #include <file_lib.h>
@@ -460,6 +461,28 @@ static rs_long_t GetSizeOfFile(FILE *file)
 }
 
 /**
+ * @brief Open the basis file, or an empty one in its place if it is missing
+ *
+ * The basis file is normally the promiser of a files promise. It must not be
+ * created here, because other processes would then see an empty file until the
+ * transfer is complete.
+ *
+ * @param filename The name of the basis file
+ * @return The opened file, or NULL in case of failure
+ */
+static FILE *OpenBasisFile(const char *filename)
+{
+    assert(filename != NULL);
+
+    FILE *file = safe_fopen(filename, "rb");
+    if (file == NULL && errno == ENOENT)
+    {
+        file = safe_fopen(NULLFILE, "rb");
+    }
+    return file;
+}
+
+/**
  * @brief Compute and send a signature of the basis file
  *
  * @param conn The SSL connection object
@@ -481,7 +504,7 @@ static bool SendSignature(SSL *conn, const char *filename, bool print_stats)
     char in_buf[PROTOCOL_MESSAGE_SIZE], out_buf[PROTOCOL_MESSAGE_SIZE];
 
     /* Open basis file */
-    FILE *file = safe_fopen(filename, "rb");
+    FILE *file = OpenBasisFile(filename);
     if (file == NULL)
     {
         Log(LOG_LEVEL_ERR,
@@ -634,7 +657,7 @@ static bool RecvDelta(
     }
 
     /* Open the basis file */
-    FILE *old_file = safe_fopen(basis, "rb");
+    FILE *old_file = OpenBasisFile(basis);
     if (old_file == NULL)
     {
         Log(LOG_LEVEL_ERR,
@@ -751,13 +774,6 @@ bool FileStreamFetch(
     assert(conn != NULL);
     assert(basis != NULL);
     assert(dest != NULL);
-
-    /* Let's make sure the basis file exists, but don't truncate it */
-    FILE *file = safe_fopen_create_perms(basis, "ab+", perms);
-    if (file != NULL)
-    {
-        fclose(file);
-    }
 
     Log(LOG_LEVEL_VERBOSE,
         "Computing- & sending signature of file '%s'...",

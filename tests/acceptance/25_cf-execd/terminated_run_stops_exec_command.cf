@@ -1,0 +1,64 @@
+# Tests that when cf-execd is told to terminate during a run, the remaining
+# commands in exec_command are not started.
+body common control
+{
+  inputs => { "../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+}
+
+bundle agent init
+{
+  methods:
+    "any" usebundle => dcs_fini("$(G.testdir)/first_command_started");
+    "any" usebundle => dcs_fini("$(G.testdir)/second_command_started");
+    "any" usebundle => dcs_fini("$(G.testdir)/cf-execd.log");
+}
+
+bundle agent test
+{
+  meta:
+    "description" -> { "CFE-4762" }
+      string => "Terminating cf-execd stops all of exec_command";
+
+    "test_skip_unsupported"
+      string => "windows",
+      meta => { "CFE-4762" };
+
+  commands:
+    "$(sys.cf_execd) --once -f $(this.promise_filename).sub > $(G.testdir)/cf-execd.log 2>&1 &
+pid=$!
+i=0
+while [ $i -lt 30 ] && ! test -f $(G.testdir)/first_command_started
+do
+  i=`expr $i + 1`
+  sleep 1
+done
+kill -TERM $pid
+wait $pid
+true"
+      contain => in_shell;
+}
+
+bundle agent check
+{
+  classes:
+    "first_started"
+      expression => fileexists("$(G.testdir)/first_command_started");
+
+    "second_started"
+      expression => fileexists("$(G.testdir)/second_command_started");
+
+    "reported_timeout"
+      expression => returnszero(
+        "$(G.grep) 'timeout waiting' $(G.testdir)/cf-execd.log", "useshell"
+      );
+
+  methods:
+    "any"
+      usebundle => dcs_passif_expected(
+        "first_started",
+        "second_started,reported_timeout",
+        "$(this.promise_filename)"
+      ),
+      inherit => "true";
+}

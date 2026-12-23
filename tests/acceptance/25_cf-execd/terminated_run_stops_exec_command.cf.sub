@@ -1,0 +1,11 @@
+body common control
+{
+  inputs => { "../default.sub.cf" };
+  bundlesequence => { "G" };
+}
+
+body executor control
+{
+  exec_command =>
+    "touch $(G.testdir)/first_command_started; sleep 40; touch $(G.testdir)/second_command_started";
+}

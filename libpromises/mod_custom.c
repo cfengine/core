@@ -432,6 +432,52 @@ static Seq *PromiseModule_ReceiveHeader(PromiseModule *module)
     return header;
 }
 
+/**
+ * Quotes a path with whitespace, so it stays one argument in a command string.
+ */
+static char *QuotePath(const char *path)
+{
+    assert(path != NULL);
+
+    if (strpbrk(path, " \f\n\r\t\v") == NULL)
+    {
+        return xstrdup(path);
+    }
+
+    const char quote = StringContainsChar(path, '"') ? '\'' : '"';
+    return StringFormat("%c%s%c", quote, path, quote);
+}
+
+/**
+ * Windows PowerShell parses a script path as code unless it follows -File. By
+ * default it also refuses to run scripts on Windows 10 and 11, and it runs
+ * profile scripts, which could write to the module's output.
+ */
+static char *PromiseModule_GetCommand(const char *interpreter, const char *path)
+{
+    assert(path != NULL);
+
+    char *quoted_path = QuotePath(path);
+    if (interpreter == NULL)
+    {
+        return quoted_path;
+    }
+
+    const char *options = "";
+#ifdef __MINGW32__
+    if (StringEndsWithCase(interpreter, "powershell.exe", true))
+    {
+        options = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ";
+    }
+#endif
+
+    char *quoted_interpreter = QuotePath(interpreter);
+    char *command = StringFormat("%s %s%s", quoted_interpreter, options, quoted_path);
+    free(quoted_interpreter);
+    free(quoted_path);
+    return command;
+}
+
 // Internal function, use PromiseModule_Terminate instead
 static void PromiseModule_DestroyInternal(PromiseModule *module)
 {
@@ -477,19 +523,12 @@ static PromiseModule *PromiseModule_Start(char *interpreter, char *path)
     module->interpreter = interpreter;
     module->path = path;
 
-    char command[CF_BUFSIZE];
-    if (interpreter == NULL)
-    {
-        snprintf(command, CF_BUFSIZE, "%s", path);
-    }
-    else
-    {
-        snprintf(command, CF_BUFSIZE, "%s %s", interpreter, path);
-    }
+    char *command = PromiseModule_GetCommand(interpreter, path);
 
     Log(LOG_LEVEL_VERBOSE, "Starting custom promise module '%s' with command '%s'",
         path, command);
     module->fds = cf_popen_full_duplex_streams(command, false, true);
+    free(command);
     module->output = module->fds.read_stream;
     module->input = module->fds.write_stream;
     module->message = NULL;

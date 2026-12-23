@@ -1195,6 +1195,7 @@ static PromiseResult VerifyCopy(EvalContext *ctx,
                 else
                 {
                     Log(LOG_LEVEL_VERBOSE, "Skipping '%s'", dirp->d_name);
+                    continue;
                 }
             }
 

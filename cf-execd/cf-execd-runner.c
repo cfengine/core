@@ -25,6 +25,10 @@
 #include <cf3.defs.h>
 #include <cf-execd-runner.h>
 
+#ifndef __MINGW32__
+# include <sys/wait.h>                                             /* waitid */
+#endif
+
 #include <files_names.h>
 #include <files_interfaces.h>
 #include <string_lib.h>
@@ -320,6 +324,18 @@ void LocalExec(const ExecConfig *config)
                 }
 #endif
                 ProcessSignalTerminate(pid_to_kill);
+
+#ifndef __MINGW32__
+                /* The shell may go on with the next command of exec_command,
+                 * which needs the same timeout. WNOWAIT leaves the reaping of
+                 * the shell to cf_pclose(). */
+                siginfo_t info = { 0 };
+                if (waitid(P_PID, pid_shell, &info, WEXITED | WNOHANG | WNOWAIT) == 0
+                    && info.si_pid == 0)
+                {
+                    continue;
+                }
+#endif
             }
             else
             {

@@ -1,0 +1,12 @@
+body common control
+{
+      inputs => { "../../default.sub.cf" };
+      bundlesequence => { default("$(this.promise_filename)") };
+}
+
+body executor control
+{
+      agent_expireafter => "1";
+      exec_command =>
+        "$(sys.cf_agent) -K -f $(G.testdir)/FIRST.cf ; $(sys.cf_agent) -K -f $(G.testdir)/SECOND.cf";
+}

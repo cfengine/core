@@ -39,12 +39,12 @@ allow cfengine_postgres_t systemd_userdbd_runtime_t:sock_file write;
 allow cfengine_postgres_t systemd_userdbd_t:unix_stream_socket connectto;
 allow cfengine_postgres_t kernel_t:unix_stream_socket connectto;
 
-#============= cfengine_reactor_t ==============
-allow cfengine_reactor_t systemd_userdbd_runtime_t:dir { open read getattr search };
-allow cfengine_reactor_t systemd_userdbd_runtime_t:lnk_file read;
-allow cfengine_reactor_t systemd_userdbd_runtime_t:sock_file write;
-allow cfengine_reactor_t systemd_userdbd_t:unix_stream_socket connectto;
-allow cfengine_reactor_t kernel_t:unix_stream_socket connectto;
+#============= cfengine_reactor_php_t ==============
+allow cfengine_reactor_php_t systemd_userdbd_runtime_t:dir { open read getattr search };
+allow cfengine_reactor_php_t systemd_userdbd_runtime_t:lnk_file read;
+allow cfengine_reactor_php_t systemd_userdbd_runtime_t:sock_file write;
+allow cfengine_reactor_php_t systemd_userdbd_t:unix_stream_socket connectto;
+allow cfengine_reactor_php_t kernel_t:unix_stream_socket connectto;
 
 #============= cfengine_serverd_t ==============
 allow cfengine_serverd_t http_port_t:tcp_socket name_connect;

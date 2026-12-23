@@ -1435,6 +1435,20 @@ char *RlistToString(const Rlist *rlist)
     return StringWriterClose(w);
 }
 
+char *RlistJoin(const Rlist *list, const char *sep)
+{
+    Writer *w = StringWriter();
+    for (const Rlist *rp = list; rp != NULL; rp = rp->next)
+    {
+        if (rp != list && sep != NULL)
+        {
+            WriterWrite(w, sep);
+        }
+        WriterWrite(w, RlistScalarValue(rp));
+    }
+    return StringWriterClose(w);
+}
+
 unsigned RvalHash(Rval rval, unsigned seed)
 {
     switch (rval.type)

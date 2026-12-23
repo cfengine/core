@@ -377,7 +377,8 @@ static void LogVariableValue(const EvalContext *ctx, const Promise *pp)
     char *out = NULL;
 
     DataType type;
-    const void *var = EvalContextVariableGetPlaintext(ctx, ref, &type);
+    /* Redacted read: a secret comes back as a string sentinel. */
+    const void *var = EvalContextVariableGet(ctx, ref, &type, false);
     switch (type)
     {
         case CF_DATA_TYPE_INT:

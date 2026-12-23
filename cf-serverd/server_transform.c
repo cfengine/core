@@ -354,6 +354,11 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
             VarRef *ref = VarRefParseFromScope(cp->lval, "control_server");
             DataType value_type;
             const void *value = EvalContextVariableGetPlaintext(ctx, ref, &value_type);
+            /* Configure with 'value', log 'shown' (redacted for a secret). */
+            const bool value_is_secret = EvalContextVariableIsTaggedSecret(ctx, ref);
+            const char *const shown =
+                value_is_secret ? RvalScalarValue(RvalNewSecret())
+                                : (const char *) value;
             VarRefDestroy(ref);
 
             if (unresolved_vars != NULL)
@@ -363,7 +368,7 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
 
             if (IsControlBody(SERVER_CONTROL_SERVER_FACILITY))
             {
-                SetFacility(value);
+                SetFacility(value, value_is_secret);
             }
             else if (IsControlBody(SERVER_CONTROL_DENY_BAD_CLOCKS))
             {
@@ -440,7 +445,7 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
                 {
                     memcpy(CFRUNCOMMAND, value, strlen(value) + 1);
                     Log(LOG_LEVEL_VERBOSE, "Setting cfruncommand to: %s",
-                        CFRUNCOMMAND);
+                        shown);
                 }
             }
             else if (IsControlBody(SERVER_CONTROL_ALLOW_CONNECTS))
@@ -537,14 +542,14 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
                 assert(SERVER_ACCESS.allowciphers == NULL);                /* no leak */
                 SERVER_ACCESS.allowciphers = xstrdup(value);
                 Log(LOG_LEVEL_VERBOSE, "Setting allowciphers to: %s",
-                    SERVER_ACCESS.allowciphers);
+                    shown);
             }
             else if (IsControlBody(SERVER_CONTROL_ALLOWTLSVERSION))
             {
                 assert(SERVER_ACCESS.allowtlsversion == NULL);             /* no leak */
                 SERVER_ACCESS.allowtlsversion = xstrdup(value);
                 Log(LOG_LEVEL_VERBOSE, "Setting allowtlsversion to: %s",
-                    SERVER_ACCESS.allowtlsversion);
+                    shown);
             }
         }
 
@@ -555,14 +560,23 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
     const void *value = EvalContextVariableControlCommonGet(ctx, COMMON_CONTROL_SYSLOG_HOST);
     if (value)
     {
+        /* Fetched outside the loop above, so it needs its own secret check. */
+        VarRef *sysloghost_ref = VarRefParseFromScope(
+            CFG_CONTROLBODY[COMMON_CONTROL_SYSLOG_HOST].lval, "control_common");
+        const char *const shown_host =
+            EvalContextVariableIsTaggedSecret(ctx, sysloghost_ref)
+                ? RvalScalarValue(RvalNewSecret())
+                : (const char *) value;
+        VarRefDestroy(sysloghost_ref);
+
         /* Don't resolve syslog_host now, better do it per log request. */
         if (!SetSyslogHost(value))
         {
-            Log(LOG_LEVEL_ERR, "Failed to set syslog_host, '%s' too long", (const char *)value);
+            Log(LOG_LEVEL_ERR, "Failed to set syslog_host, '%s' too long", shown_host);
         }
         else
         {
-            Log(LOG_LEVEL_VERBOSE, "Setting syslog_host to '%s'", (const char *)value);
+            Log(LOG_LEVEL_VERBOSE, "Setting syslog_host to '%s'", shown_host);
         }
     }
 

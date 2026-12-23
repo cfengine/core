@@ -26,6 +26,7 @@
 
 #include <generic_agent.h>
 #include <eval_context.h>
+#include <rlist.h>       /* RvalNewSecret */
 #include <conversion.h>
 #include <string_lib.h>
 #include <mod_common.h>         /* CFS_CONTROLBODY, SERVER_CONTROL_CFRUNCOMMAND */
@@ -75,6 +76,11 @@ ExecdConfig *ExecdConfigNew(const EvalContext *ctx, const Policy *policy)
             VarRef *ref = VarRefParseFromScope(cp->lval, "control_executor");
             DataType t;
             const void *value = EvalContextVariableGetPlaintext(ctx, ref, &t);
+            /* Configure with 'value', log 'shown' (redacted for a secret). */
+            const bool value_is_secret = EvalContextVariableIsTaggedSecret(ctx, ref);
+            const char *const shown =
+                value_is_secret ? RvalScalarValue(RvalNewSecret())
+                                : (const char *) value;
             VarRefDestroy(ref);
 
             if (t == CF_DATA_TYPE_NONE)
@@ -88,7 +94,8 @@ ExecdConfig *ExecdConfigNew(const EvalContext *ctx, const Policy *policy)
             {
                 free(execd_config->log_facility);
                 execd_config->log_facility = xstrdup(value);
-                Log(LOG_LEVEL_DEBUG, "executorfacility '%s'", execd_config->log_facility);
+                execd_config->log_facility_is_secret = value_is_secret;
+                Log(LOG_LEVEL_DEBUG, "executorfacility '%s'", shown);
             }
             else if (StringEqual(cp->lval, CFEX_CONTROLBODY[EXEC_CONTROL_SPLAYTIME].lval))
             {

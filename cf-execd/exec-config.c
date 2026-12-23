@@ -176,6 +176,11 @@ ExecConfig *ExecConfigNew(bool scheduled_run, const EvalContext *ctx, const Poli
             VarRef *ref = VarRefParseFromScope(cp->lval, "control_executor");
             DataType t;
             const void *value = EvalContextVariableGetPlaintext(ctx, ref, &t);
+            /* Configure with 'value', log 'shown' (redacted for a secret). */
+            const bool value_is_secret = EvalContextVariableIsTaggedSecret(ctx, ref);
+            const char *const shown =
+                value_is_secret ? RvalScalarValue(RvalNewSecret())
+                                : (const char *) value;
             VarRefDestroy(ref);
 
             if (t == CF_DATA_TYPE_NONE)
@@ -189,25 +194,25 @@ ExecConfig *ExecConfigNew(bool scheduled_run, const EvalContext *ctx, const Poli
             {
                 free(exec_config->mail_from_address);
                 exec_config->mail_from_address = xstrdup(value);
-                Log(LOG_LEVEL_DEBUG, "mailfrom '%s'", exec_config->mail_from_address);
+                Log(LOG_LEVEL_DEBUG, "mailfrom '%s'", shown);
             }
             else if (strcmp(cp->lval, CFEX_CONTROLBODY[EXEC_CONTROL_MAILTO].lval) == 0)
             {
                 free(exec_config->mail_to_address);
                 exec_config->mail_to_address = xstrdup(value);
-                Log(LOG_LEVEL_DEBUG, "mailto '%s'", exec_config->mail_to_address);
+                Log(LOG_LEVEL_DEBUG, "mailto '%s'", shown);
             }
             else if (strcmp(cp->lval, CFEX_CONTROLBODY[EXEC_CONTROL_MAILSUBJECT].lval) == 0)
             {
                 free(exec_config->mail_subject);
                 exec_config->mail_subject = xstrdup(value);
-                Log(LOG_LEVEL_DEBUG, "mailsubject '%s'", exec_config->mail_subject);
+                Log(LOG_LEVEL_DEBUG, "mailsubject '%s'", shown);
             }
             else if (strcmp(cp->lval, CFEX_CONTROLBODY[EXEC_CONTROL_SMTPSERVER].lval) == 0)
             {
                 free(exec_config->mail_server);
                 exec_config->mail_server = xstrdup(value);
-                Log(LOG_LEVEL_DEBUG, "smtpserver '%s'", exec_config->mail_server);
+                Log(LOG_LEVEL_DEBUG, "smtpserver '%s'", shown);
             }
             else if (strcmp(cp->lval, CFEX_CONTROLBODY[EXEC_CONTROL_SMTPPORT].lval) == 0)
             {
@@ -218,7 +223,7 @@ ExecConfig *ExecConfigNew(bool scheduled_run, const EvalContext *ctx, const Poli
             {
                 free(exec_config->exec_command);
                 exec_config->exec_command = xstrdup(value);
-                Log(LOG_LEVEL_DEBUG, "exec_command '%s'", exec_config->exec_command);
+                Log(LOG_LEVEL_DEBUG, "exec_command '%s'", shown);
             }
             else if (strcmp(cp->lval, CFEX_CONTROLBODY[EXEC_CONTROL_AGENT_EXPIREAFTER].lval) == 0)
             {

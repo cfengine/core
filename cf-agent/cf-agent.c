@@ -958,6 +958,11 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
             VarRef *ref = VarRefParseFromScope(cp->lval, "control_agent");
             DataType value_type;
             const void *value = EvalContextVariableGetPlaintext(ctx, ref, &value_type);
+            /* Configure with 'value', log 'shown' (redacted for a secret). */
+            const bool value_is_secret = EvalContextVariableIsTaggedSecret(ctx, ref);
+            const char *const shown =
+                value_is_secret ? RvalScalarValue(RvalNewSecret())
+                                : (const char *) value;
             VarRefDestroy(ref);
 
             /* If var not found */
@@ -975,7 +980,10 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
                 SINGLE_COPY_CACHE = StringSetNew();
                 if (WouldLog(LOG_LEVEL_VERBOSE))
                 {
-                    char *rlist_str = RlistToString(SINGLE_COPY_LIST);
+                    /* The redacted sentinel is a scalar, not an Rlist. */
+                    char *rlist_str = value_is_secret
+                                          ? xstrdup(shown)
+                                          : RlistToString(SINGLE_COPY_LIST);
                     Log(LOG_LEVEL_VERBOSE, "Setting file single copy list to: %s", rlist_str);
                     free(rlist_str);
                 }
@@ -1007,7 +1015,7 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
 
             if (strcmp(cp->lval, CFA_CONTROLBODY[AGENT_CONTROL_AGENTFACILITY].lval) == 0)
             {
-                SetFacility(value);
+                SetFacility(value, value_is_secret);
                 continue;
             }
 
@@ -1121,7 +1129,7 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
 
             if (strcmp(cp->lval, CFA_CONTROLBODY[AGENT_CONTROL_CHILDLIBPATH].lval) == 0)
             {
-                Log(LOG_LEVEL_VERBOSE, "Setting 'LD_LIBRARY_PATH=%s'", (const char *)value);
+                Log(LOG_LEVEL_VERBOSE, "Setting 'LD_LIBRARY_PATH=%s'", shown);
                 setenv_wrapper("LD_LIBRARY_PATH", value, 1);
                 continue;
             }
@@ -1129,7 +1137,7 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
             if (strcmp(cp->lval, CFA_CONTROLBODY[AGENT_CONTROL_DEFAULTCOPYTYPE].lval) == 0)
             {
                 DEFAULT_COPYTYPE = value;
-                Log(LOG_LEVEL_VERBOSE, "Setting defaultcopytype to '%s'", DEFAULT_COPYTYPE);
+                Log(LOG_LEVEL_VERBOSE, "Setting defaultcopytype to '%s'", shown);
                 continue;
             }
 
@@ -1188,7 +1196,7 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
             if (strcmp(cp->lval, CFA_CONTROLBODY[AGENT_CONTROL_REPOSITORY].lval) == 0)
             {
                 SetRepositoryLocation(value);
-                Log(LOG_LEVEL_VERBOSE, "Setting repository to '%s'", (const char *)value);
+                Log(LOG_LEVEL_VERBOSE, "Setting repository to '%s'", shown);
                 continue;
             }
 

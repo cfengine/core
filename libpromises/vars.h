@@ -36,4 +36,6 @@ bool IsQualifiedVariable(const char *var);
 bool StringContainsVar(const char *s, const char *v);
 bool IsCf3VarString(const char *str);
 
+StringSet *FindSecretVariableReferences(const EvalContext *ctx, const char *ns, const char *scope, const char *value);
+
 #endif

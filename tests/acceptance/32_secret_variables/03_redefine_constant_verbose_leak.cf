@@ -1,0 +1,74 @@
+# Refusing to redefine a secret-tagged constant must not log either value.
+# The non-secret redefinitions are the controls: they must still print both
+# values, so a run that prints nothing cannot pass. The sub-policy runs from
+# commands rather than execresult() so that it runs exactly once.
+body common control
+{
+  inputs => { "../default.sub.cf" };
+  bundlesequence => { default("$(this.promise_filename)") };
+  version => "1.0";
+}
+
+bundle agent test
+{
+  meta:
+    "description"
+      string => "Refusing to redefine a secret-tagged constant must not log either value",
+      meta => { "CFE-3294" };
+
+  vars:
+    "verbose" string => "$(G.testdir)/verbose.out";
+    "debug" string => "$(G.testdir)/debug.out";
+
+  commands:
+    # The scalar message is VERBOSE; the list message is DEBUG only.
+    "$(sys.cf_agent) -KI -v -f $(this.promise_filename).sub > $(verbose) 2>&1"
+      contain => in_shell;
+
+    "$(sys.cf_agent) -KI -d -f $(this.promise_filename).sub > $(debug) 2>&1"
+      contain => in_shell;
+}
+
+bundle agent check
+{
+  vars:
+    "secret_v"
+      int => countlinesmatching(".*(hunter|seekrit).*", "$(test.verbose)"),
+      if => fileexists("$(test.verbose)");
+
+    "secret_d"
+      int => countlinesmatching(".*(hunter|seekrit).*", "$(test.debug)"),
+      if => fileexists("$(test.debug)");
+
+    "old"
+      int => countlinesmatching(".*plainfirst.*", "$(test.verbose)"),
+      if => fileexists("$(test.verbose)");
+
+    "new"
+      int => countlinesmatching(".*plainsecond.*", "$(test.verbose)"),
+      if => fileexists("$(test.verbose)");
+
+    "list"
+      int => countlinesmatching(
+        ".*Skipped new value.*publicsecond.*", "$(test.debug)"
+      ),
+      if => fileexists("$(test.debug)");
+
+  classes:
+    "ok"
+      and => {
+        strcmp("$(secret_v)", "0"),
+        strcmp("$(secret_d)", "0"),
+        isgreaterthan("$(old)", "0"),
+        isgreaterthan("$(new)", "0"),
+        isgreaterthan("$(list)", "0"),
+      },
+      scope => "namespace";
+
+  reports:
+    DEBUG::
+      "secret_v=$(secret_v) secret_d=$(secret_d) old=$(old) new=$(new) list=$(list)";
+
+  methods:
+    "any" usebundle => dcs_passif("ok", "$(this.promise_filename)");
+}

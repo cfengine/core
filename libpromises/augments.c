@@ -57,7 +57,8 @@
 #include <eval_context.h>       /* EvalContext*(), ClassesMatching(), JsonExpandElement() */
 #include <var_expressions.h>    /* VarRef, VarRefParse() */
 #include <expand.h>             /* ExpandScalar() */
-#include <rlist.h>              /* RlistFromContainer() */
+#include <rlist.h>              /* RlistFromContainer(), RvalNewSecret() */
+#include <variable.h>           /* VARIABLE_TAG_SECRET */
 #include <cmdb.h>               /* CMDB_SOURCE_TAG */
 #include <host_data.h>          /* ReadJsonFile(), JSON data helpers */
 
@@ -172,7 +173,10 @@ static bool AddAugmentsVariable(EvalContext *ctx, const char *key, VarRef *ref,
     {
         value_str = JsonPrimitiveToString(data);
         Log(LOG_LEVEL_VERBOSE, "Installing augments variable '%s=%s' from file '%s'",
-            key, value_str, filename);
+            key,
+            StringSetContains(tags, VARIABLE_TAG_SECRET)
+                ? RvalScalarValue(RvalNewSecret()) : value_str,
+            filename);
         value = value_str;
         type = CF_DATA_TYPE_STRING;
     }

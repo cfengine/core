@@ -42,6 +42,7 @@
 #include <string_lib.h>
 #include <conversion.h>
 #include <verify_classes.h>
+#include <variable.h>      /* VARIABLE_TAG_SECRET */
 
 /**
  * VARIABLES AND PROMISE EXPANSION
@@ -910,6 +911,8 @@ static void ResolveControlBody(EvalContext *ctx, GenericAgentConfig *config,
         const char *lval;
         Rval evaluated_rval;
         size_t lineno;
+        /* Decided before expansion, which removes the reference. */
+        bool value_is_secret = false;
 
         /* Use nested scope to constrain cp. */
         {
@@ -920,6 +923,17 @@ static void ResolveControlBody(EvalContext *ctx, GenericAgentConfig *config,
             if (!IsDefinedClass(ctx, cp->classes))
             {
                 continue;
+            }
+
+            if (cp->rval.type == RVAL_TYPE_SCALAR)
+            {
+                StringSet *secret_refs =
+                    FindSecretVariableReferences(ctx, NULL, scope, cp->rval.item);
+                if (secret_refs != NULL)
+                {
+                    value_is_secret = true;
+                    StringSetDestroy(secret_refs);
+                }
             }
 
             if (strcmp(lval, CFG_CONTROLBODY[COMMON_CONTROL_BUNDLESEQUENCE].lval) == 0)
@@ -951,9 +965,11 @@ static void ResolveControlBody(EvalContext *ctx, GenericAgentConfig *config,
             continue;
         }
 
+        /* Tagged so the agents can redact it when they log it. */
         bool success = EvalContextVariablePut(
             ctx, ref, evaluated_rval.item, rval_proper_datatype,
-            "source=promise");
+            value_is_secret ? "source=promise," VARIABLE_TAG_SECRET
+                            : "source=promise");
         if (!success)
         {
             Log(LOG_LEVEL_ERR,

@@ -193,6 +193,67 @@ bool IsCf3VarString(const char *str)
     return (vars != 0);
 }
 
+/**
+ * @return The names of the secret-tagged variables referenced in the
+ *         unexpanded #value, or NULL if none. The caller destroys the set.
+ */
+StringSet *FindSecretVariableReferences(const EvalContext *ctx, const char *ns, const char *scope, const char *value)
+{
+    if (value == NULL || !IsCf3VarString(value))
+    {
+        return NULL;
+    }
+
+    StringSet *secret_refs = NULL;
+    Buffer *current_item = BufferNew();
+
+    const char *sp = value;
+    while (*sp != '\0')
+    {
+        BufferClear(current_item);
+        ExtractScalarPrefix(current_item, sp, strlen(sp));
+        sp += BufferSize(current_item);
+        if (*sp == '\0')
+        {
+            break;
+        }
+
+        BufferClear(current_item);
+        ExtractScalarReference(current_item, sp, strlen(sp), true);
+        sp += BufferSize(current_item) + 3; /* "$(", the name and ")" */
+
+        if (IsCf3VarString(BufferData(current_item)))
+        {
+            // Recursively expand nested variables
+            Buffer *temp = BufferCopy(current_item);
+            BufferClear(current_item);
+            ExpandScalar(ctx, ns, scope, BufferData(temp), current_item);
+            BufferDestroy(temp);
+        }
+
+        if (!IsExpandable(BufferData(current_item)))
+        {
+            VarRef *ref = VarRefParseFromNamespaceAndScope(
+                BufferData(current_item),
+                ns, scope, CF_NS, '.');
+            StringSet *var_tags = EvalContextVariableTags(ctx, ref);
+            VarRefDestroy(ref);
+
+            if (var_tags != NULL && StringSetContains(var_tags, VARIABLE_TAG_SECRET))
+            {
+                if (!secret_refs)
+                {
+                    secret_refs = StringSetNew();
+                }
+                StringSetAdd(secret_refs, xstrdup(BufferData(current_item)));
+            }
+        }
+    }
+
+    BufferDestroy(current_item);
+    return secret_refs;
+}
+
 /*********************************************************************/
 
 static bool IsCf3Scalar(char *str)

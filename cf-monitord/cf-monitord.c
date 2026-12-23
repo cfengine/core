@@ -303,6 +303,7 @@ static void KeepPromises(EvalContext *ctx, const Policy *policy)
 
             VarRef *ref = VarRefParseFromScope(cp->lval, "control_monitor");
             const void *value = EvalContextVariableGetPlaintext(ctx, ref, NULL);
+            const bool value_is_secret = EvalContextVariableIsTaggedSecret(ctx, ref);
             VarRefDestroy(ref);
             if (!value)
             {
@@ -331,7 +332,7 @@ static void KeepPromises(EvalContext *ctx, const Policy *policy)
 
             if (StringEqual(cp->lval, CFM_CONTROLBODY[MONITOR_CONTROL_MONITOR_FACILITY].lval))
             {
-                SetFacility(value);
+                SetFacility(value, value_is_secret);
                 continue;
             }
         }

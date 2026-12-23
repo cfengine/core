@@ -653,6 +653,11 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy)
             VarRef *ref = VarRefParseFromScope(cp->lval, "control_runagent");
             DataType value_type;
             const void *value = EvalContextVariableGetPlaintext(ctx, ref, &value_type);
+            /* Configure with 'value', log 'shown' (redacted for a secret). */
+            const bool value_is_secret = EvalContextVariableIsTaggedSecret(ctx, ref);
+            const char *const shown =
+                value_is_secret ? RvalScalarValue(RvalNewSecret())
+                                : (const char *) value;
             VarRefDestroy(ref);
 
             /* If var not found, or if it's an empty list. */
@@ -718,12 +723,12 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy)
                 {
                     Log(LOG_LEVEL_ERR,
                         "Could not set output directory to '%s' - too long path",
-                        (const char *) value);
+                        shown);
                 }
                 else if (IsAbsPath(value))
                 {
                     strlcpy(OUTPUT_DIRECTORY, value, sizeof(OUTPUT_DIRECTORY));
-                    Log(LOG_LEVEL_VERBOSE, "Setting output directory to '%s'", OUTPUT_DIRECTORY);
+                    Log(LOG_LEVEL_VERBOSE, "Setting output directory to '%s'", shown);
                 }
                 continue;
             }

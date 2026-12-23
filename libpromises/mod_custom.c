@@ -379,7 +379,8 @@ static void PromiseModule_SendMessage(PromiseModule *module, Seq *message)
     fflush(module->input);
 }
 
-static Seq *PromiseModule_ReceiveHeader(PromiseModule *module)
+static Seq *PromiseModule_ReceiveHeader(
+    PromiseModule *module, const char *interpreter, const char *path)
 {
     assert(module != NULL);
 
@@ -391,7 +392,7 @@ static Seq *PromiseModule_ReceiveHeader(PromiseModule *module)
     {
         Log(LOG_LEVEL_ERR,
             "Did not receive header from promise module '%s'",
-            module->path);
+            path);
         free(line);
         return NULL;
     }
@@ -399,8 +400,8 @@ static Seq *PromiseModule_ReceiveHeader(PromiseModule *module)
     {
         Log(LOG_LEVEL_ERR,
             "Promise module '%s %s' sent an invalid header with no newline: '%s'",
-            module->interpreter,
-            module->path,
+            interpreter,
+            path,
             line);
         free(line);
         return NULL;
@@ -420,8 +421,8 @@ static Seq *PromiseModule_ReceiveHeader(PromiseModule *module)
     {
         Log(LOG_LEVEL_ERR,
             "Promise module '%s %s' failed to send empty line after header: '%s'",
-            module->interpreter,
-            module->path,
+            interpreter,
+            path,
             line);
         SeqDestroy(header);
         free(line);
@@ -444,6 +445,9 @@ static void PromiseModule_DestroyInternal(PromiseModule *module)
     free(module);
 }
 
+/**
+ * Takes ownership of interpreter and path only on success.
+ */
 static PromiseModule *PromiseModule_Start(char *interpreter, char *path)
 {
     assert(path != NULL);
@@ -473,9 +477,6 @@ static PromiseModule *PromiseModule_Start(char *interpreter, char *path)
     }
 
     PromiseModule *module = xcalloc(1, sizeof(PromiseModule));
-
-    module->interpreter = interpreter;
-    module->path = path;
 
     char command[CF_BUFSIZE];
     if (interpreter == NULL)
@@ -512,19 +513,18 @@ static PromiseModule *PromiseModule_Start(char *interpreter, char *path)
     fprintf(module->input, "cf-agent %s v1\n\n", Version());
     fflush(module->input);
 
-    Seq *header = PromiseModule_ReceiveHeader(module);
+    Seq *header = PromiseModule_ReceiveHeader(module, interpreter, path);
 
     if (header == NULL)
     {
         // error logged in PromiseModule_ReceiveHeader()
-
-        /* Make sure 'path' and 'interpreter' are not free'd twice (the calling
-         * code frees them if it gets NULL). */
-        module->path = NULL;
-        module->interpreter = NULL;
         PromiseModule_DestroyInternal(module);
         return NULL;
     }
+
+    /* Set only now, because the caller frees these if starting the module fails. */
+    module->interpreter = interpreter;
+    module->path = path;
 
     /* line_based is the default, but the module should specify it
      * explicitly. */
@@ -1278,7 +1278,7 @@ PromiseResult EvaluateCustomPromise(EvalContext *ctx, const Promise *pp)
     PromiseModule *module = MapGet(custom_modules, path);
     if (module == NULL)
     {
-        /* Takes ownership of interpreter and path. */
+        /* Takes ownership of interpreter and path on success. */
         module = PromiseModule_Start(interpreter, path);
         if (module != NULL)
         {

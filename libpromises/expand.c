@@ -549,15 +549,16 @@ Rval ExpandBundleListReference(EvalContext *ctx,
 }
 
 /**
- * Expand a #string into Buffer #out, returning the pointer to the string
- * itself, inside the Buffer #out. If #out is NULL then the buffer will be
- * created and destroyed internally.
- *
- * @retval NULL something went wrong
+ * ExpandScalar(), also setting #used_secret when a secret-tagged variable was
+ * resolved, so the debug log can redact the result. Only checked while the
+ * expand log module is enabled.
  */
-char *ExpandScalar(const EvalContext *ctx, const char *ns, const char *scope,
-                   const char *string, Buffer *out)
+static char *ExpandScalarTrackingSecrets(const EvalContext *ctx, const char *ns,
+                                         const char *scope, const char *string,
+                                         Buffer *out, bool *used_secret)
 {
+    assert(used_secret != NULL);
+
     bool out_belongs_to_us = false;
 
     if (out == NULL)
@@ -591,7 +592,8 @@ char *ExpandScalar(const EvalContext *ctx, const char *ns, const char *scope,
         {
             Buffer *temp = BufferCopy(current_item);
             BufferClear(current_item);
-            ExpandScalar(ctx, ns, scope, BufferData(temp), current_item);
+            ExpandScalarTrackingSecrets(ctx, ns, scope, BufferData(temp),
+                                        current_item, used_secret);
             BufferDestroy(temp);
         }
 
@@ -602,6 +604,10 @@ char *ExpandScalar(const EvalContext *ctx, const char *ns, const char *scope,
                 ns, scope, CF_NS, '.');
             DataType value_type;
             const void *value = EvalContextVariableGetPlaintext(ctx, ref, &value_type);
+            if (!*used_secret && LogModuleEnabled(LOG_MOD_EXPAND))
+            {
+                *used_secret = EvalContextVariableIsTaggedSecret(ctx, ref);
+            }
             VarRefDestroy(ref);
 
             switch (DataTypeToRvalType(value_type))
@@ -641,12 +647,33 @@ char *ExpandScalar(const EvalContext *ctx, const char *ns, const char *scope,
 
     BufferDestroy(current_item);
 
-    LogDebug(LOG_MOD_EXPAND,
-             "Expanded scalar '%s' to '%s' using %s namespace and %s scope.",
-             string, BufferData(out), (ns == NULL) ? "current" : ns,
-             (scope == NULL) ? "current" : scope);
+    /* Callers also pass already-resolved values, secrets included, which
+     * expand to themselves; log only when something was expanded. */
+    if (!StringEqual(string, BufferData(out)))
+    {
+        LogDebug(LOG_MOD_EXPAND,
+                 "Expanded scalar '%s' to '%s' using %s namespace and %s scope.",
+                 string,
+                 *used_secret ? RvalScalarValue(RvalNewSecret()) : BufferData(out),
+                 (ns == NULL) ? "current" : ns,
+                 (scope == NULL) ? "current" : scope);
+    }
 
     return out_belongs_to_us ? BufferClose(out) : BufferGet(out);
+}
+
+/**
+ * Expand a #string into Buffer #out, returning the pointer to the string
+ * itself, inside the Buffer #out. If #out is NULL then the buffer will be
+ * created and destroyed internally.
+ *
+ * @retval NULL something went wrong
+ */
+char *ExpandScalar(const EvalContext *ctx, const char *ns, const char *scope,
+                   const char *string, Buffer *out)
+{
+    bool used_secret = false;
+    return ExpandScalarTrackingSecrets(ctx, ns, scope, string, out, &used_secret);
 }
 
 /*********************************************************************/

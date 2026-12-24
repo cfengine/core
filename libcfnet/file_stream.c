@@ -268,6 +268,8 @@ static bool RecvSignature(SSL *conn, rs_signature_t **sig)
         {
             /* Error is already logged */
             rs_job_free(job);
+            rs_free_sumset(*sig);
+            *sig = NULL;
             return false;
         }
 
@@ -281,6 +283,8 @@ static bool RecvSignature(SSL *conn, rs_signature_t **sig)
             ProtocolSendError(
                 conn, bufs.eof_in == 0, ERROR_MSG_INTERNAL_SERVER_ERROR);
             rs_job_free(job);
+            rs_free_sumset(*sig);
+            *sig = NULL;
             return false;
         }
 

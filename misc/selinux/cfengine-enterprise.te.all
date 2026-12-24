@@ -668,6 +668,18 @@ type cfengine_reactor_t;
 typeattribute cfengine_reactor_t domain;
 role system_r types cfengine_reactor_t;
 
+# cf-reactor runs bundles like cf-agent does, so it needs an *unconfined* domain too
+# this is a macro invocation, the file has to be processed with
+# make -f /usr/share/selinux/devel/Makefile
+unconfined_domain(cfengine_reactor_t)
+
+# bundles run by cf-reactor need to be able to transition into the domain of RPM scriptlets
+allow cfengine_reactor_t rpm_script_t:process transition;
+
+# RHEL 8 does not let services reply to cf-reactor over D-Bus otherwise, which makes
+# every request wait for a timeout
+allow domain cfengine_reactor_t:dbus send_msg;
+
 # /var/cfengine/bin/cf-reactor has the 'cfengine_reactor_exec_t' context which is an
 # entrypoint for the 'cfengine_reactor_t' domain
 type cfengine_reactor_exec_t;
@@ -685,81 +697,91 @@ type_transition cfengine_reactor_t cfengine_cfbs_exec_t:process cfengine_cfbs_t;
 allow cfengine_reactor_t cfengine_cfbs_t:process transition;
 allow cfengine_reactor_t cfengine_cfbs_exec_t:file { execute open read };
 
-# cf-reactor runs PHP code to evaluate alerts (as cfapache user)
-allow cfengine_reactor_t cfengine_httpd_exec_t:file { execute execute_no_trans getattr open read map };
-allow cfengine_reactor_t self:capability { setgid setuid };
-allow cfengine_reactor_t self:process { execmem setrlimit };
-
 allow cfengine_reactor_t cfengine_reactor_exec_t:file entrypoint;
 allow cfengine_reactor_t cfengine_reactor_exec_t:file { ioctl read getattr lock map execute open };
 
-# allow cf-reactor to use/execute libpromises.so
-allow cfengine_reactor_t cfengine_var_lib_t:file map;
-allow cfengine_reactor_t cfengine_var_lib_t:file execute;
-allow cfengine_reactor_t cfengine_var_lib_t:file { getattr open read };
+#============= cfengine_reactor_php_t ==============
+# PHP code run by cf-reactor (alerts, scheduled reports, ...). We don't want PHP
+# to be able to do anything, so it cannot run in the unconfined cfengine_reactor_t
+# domain.
+type cfengine_reactor_php_t;
+typeattribute cfengine_reactor_php_t domain;
+role system_r types cfengine_reactor_php_t;
 
-allow cfengine_reactor_t cfengine_postgres_t:unix_stream_socket connectto;
+type_transition cfengine_reactor_t cfengine_httpd_exec_t:process cfengine_reactor_php_t;
+allow cfengine_reactor_t cfengine_reactor_php_t:process { transition siginh signal sigkill signull };
+allow cfengine_reactor_php_t cfengine_httpd_exec_t:file { entrypoint execute execute_no_trans getattr ioctl map open read };
 
-allow cfengine_reactor_t cfengine_log_t:dir getattr;
-allow cfengine_reactor_t cfengine_var_lib_t:dir { add_name getattr create open read search write remove_name setattr rmdir };
-allow cfengine_reactor_t cfengine_var_lib_t:file { create ioctl lock write unlink append setattr link rename execute execute_no_trans };
-allow cfengine_reactor_t cfengine_var_lib_t:lnk_file { getattr read create unlink };
+# PHP talks to cf-reactor over inherited pipes and sockets
+allow cfengine_reactor_php_t cfengine_reactor_t:fd use;
+allow cfengine_reactor_php_t cfengine_reactor_t:fifo_file { getattr ioctl read write };
+allow cfengine_reactor_php_t cfengine_reactor_t:process sigchld;
+allow cfengine_reactor_php_t cfengine_reactor_t:unix_stream_socket { getattr ioctl read write };
 
-allow cfengine_reactor_t passwd_file_t:file { open read getattr };
-allow cfengine_reactor_t self:capability { dac_override dac_read_search chown fsetid };
-allow cfengine_reactor_t self:unix_dgram_socket { create connect };
-allow cfengine_reactor_t sssd_var_lib_t:dir search;
-allow cfengine_reactor_t sssd_var_lib_t:sock_file write;
-allow cfengine_reactor_t sssd_public_t:dir search;
-allow cfengine_reactor_t sssd_public_t:file { open read getattr map };
-allow cfengine_reactor_t sssd_t:unix_stream_socket connectto;
-allow cfengine_reactor_t tmp_t:sock_file write;
-allow cfengine_reactor_t tmp_t:dir { add_name remove_name read write };
-allow cfengine_reactor_t tmp_t:file { create open setattr unlink write };
-allow cfengine_reactor_t devlog_t:sock_file write;
-allow cfengine_reactor_t devlog_t:lnk_file read;
-allow cfengine_reactor_t syslogd_var_run_t:dir search;
-allow cfengine_reactor_t kernel_t:unix_dgram_socket sendto;
-allow cfengine_reactor_t kernel_t:unix_stream_socket connectto;
-allow cfengine_reactor_t init_var_run_t:dir search;
-allow cfengine_reactor_t init_t:unix_stream_socket { getattr ioctl };
+allow cfengine_reactor_php_t self:capability { setgid setuid };
+allow cfengine_reactor_php_t self:process { execmem setrlimit };
 
-allow cfengine_reactor_t var_t:dir read;
-allow cfengine_reactor_t bin_t:file { execute execute_no_trans map };
-allow cfengine_reactor_t fs_t:filesystem getattr;
-allow cfengine_reactor_t shell_exec_t:file map;
-allow cfengine_reactor_t shell_exec_t:file { execute execute_no_trans };
+# PHP loads libraries from /var/cfengine/lib
+allow cfengine_reactor_php_t cfengine_var_lib_t:file map;
+allow cfengine_reactor_php_t cfengine_var_lib_t:file execute;
+allow cfengine_reactor_php_t cfengine_var_lib_t:file { getattr open read };
 
-allow cfengine_reactor_t cert_t:dir { getattr open read search };
-allow cfengine_reactor_t cert_t:file { getattr open read };
-allow cfengine_reactor_t cert_t:lnk_file read;
+allow cfengine_reactor_php_t cfengine_postgres_t:unix_stream_socket connectto;
 
-allow cfengine_reactor_t http_port_t:tcp_socket name_connect;
-allow cfengine_reactor_t net_conf_t:file { getattr open read };
-allow cfengine_reactor_t self:netlink_route_socket { bind create getattr nlmsg_read read write };
-allow cfengine_reactor_t self:tcp_socket { create ioctl read getattr write setattr append connect getopt setopt shutdown name_connect };
-allow cfengine_reactor_t self:udp_socket { create ioctl read getattr write setattr append connect getopt setopt shutdown };
-allow cfengine_reactor_t self:unix_stream_socket connectto;
+allow cfengine_reactor_php_t cfengine_log_t:dir getattr;
+allow cfengine_reactor_php_t cfengine_var_lib_t:dir { add_name getattr create open read search write remove_name setattr rmdir };
+allow cfengine_reactor_php_t cfengine_var_lib_t:file { create ioctl lock write unlink append setattr link rename execute execute_no_trans };
+allow cfengine_reactor_php_t cfengine_var_lib_t:lnk_file { getattr read create unlink };
 
-allow cfengine_reactor_t ssh_exec_t:file map;
-allow cfengine_reactor_t ssh_exec_t:file { execute execute_no_trans getattr open read };
-allow cfengine_reactor_t ssh_home_t:dir { getattr search };
-allow cfengine_reactor_t ssh_port_t:tcp_socket name_connect;
+allow cfengine_reactor_php_t passwd_file_t:file { open read getattr };
+allow cfengine_reactor_php_t self:capability { dac_override dac_read_search chown fsetid };
+allow cfengine_reactor_php_t self:unix_dgram_socket { create connect };
+allow cfengine_reactor_php_t sssd_var_lib_t:dir search;
+allow cfengine_reactor_php_t sssd_var_lib_t:sock_file write;
+allow cfengine_reactor_php_t sssd_public_t:dir search;
+allow cfengine_reactor_php_t sssd_public_t:file { open read getattr map };
+allow cfengine_reactor_php_t sssd_t:unix_stream_socket connectto;
+allow cfengine_reactor_php_t tmp_t:sock_file write;
+allow cfengine_reactor_php_t tmp_t:dir { add_name remove_name read write };
+allow cfengine_reactor_php_t tmp_t:file { create open setattr unlink write };
+allow cfengine_reactor_php_t devlog_t:sock_file write;
+allow cfengine_reactor_php_t devlog_t:lnk_file read;
+allow cfengine_reactor_php_t syslogd_var_run_t:dir search;
+allow cfengine_reactor_php_t kernel_t:unix_dgram_socket sendto;
+allow cfengine_reactor_php_t kernel_t:unix_stream_socket connectto;
+allow cfengine_reactor_php_t init_var_run_t:dir search;
+allow cfengine_reactor_php_t init_t:unix_stream_socket { getattr ioctl };
 
-# Allow cf-reactor to run scheduled reports and send them via email
-allow cfengine_reactor_t postfix_etc_t:dir { getattr open read search };
-allow cfengine_reactor_t postfix_etc_t:file { getattr open read };
-allow cfengine_reactor_t postfix_master_t:unix_stream_socket connectto;
-allow cfengine_reactor_t postfix_postdrop_exec_t:file map;
-allow cfengine_reactor_t postfix_postdrop_exec_t:file { execute execute_no_trans open read };
-allow cfengine_reactor_t postfix_public_t:dir search;
-allow cfengine_reactor_t postfix_public_t:sock_file { getattr write };
-allow cfengine_reactor_t postfix_spool_t:dir { add_name remove_name search write };
-allow cfengine_reactor_t postfix_spool_t:file { create getattr open read rename setattr write };
-allow cfengine_reactor_t sendmail_exec_t:file map;
-allow cfengine_reactor_t sendmail_exec_t:file { execute execute_no_trans open read };
-allow cfengine_reactor_t smtp_port_t:tcp_socket name_connect;
+allow cfengine_reactor_php_t var_t:dir read;
+allow cfengine_reactor_php_t bin_t:file { execute execute_no_trans map };
+allow cfengine_reactor_php_t fs_t:filesystem getattr;
+allow cfengine_reactor_php_t shell_exec_t:file map;
+allow cfengine_reactor_php_t shell_exec_t:file { execute execute_no_trans };
 
+allow cfengine_reactor_php_t cert_t:dir { getattr open read search };
+allow cfengine_reactor_php_t cert_t:file { getattr open read };
+allow cfengine_reactor_php_t cert_t:lnk_file read;
+
+allow cfengine_reactor_php_t http_port_t:tcp_socket name_connect;
+allow cfengine_reactor_php_t net_conf_t:file { getattr open read };
+allow cfengine_reactor_php_t self:netlink_route_socket { bind create getattr nlmsg_read read write };
+allow cfengine_reactor_php_t self:tcp_socket { create ioctl read getattr write setattr append connect getopt setopt shutdown name_connect };
+allow cfengine_reactor_php_t self:udp_socket { create ioctl read getattr write setattr append connect getopt setopt shutdown };
+allow cfengine_reactor_php_t self:unix_stream_socket connectto;
+
+# Allow PHP to generate scheduled reports and send them via email
+allow cfengine_reactor_php_t postfix_etc_t:dir { getattr open read search };
+allow cfengine_reactor_php_t postfix_etc_t:file { getattr open read };
+allow cfengine_reactor_php_t postfix_master_t:unix_stream_socket connectto;
+allow cfengine_reactor_php_t postfix_postdrop_exec_t:file map;
+allow cfengine_reactor_php_t postfix_postdrop_exec_t:file { execute execute_no_trans open read };
+allow cfengine_reactor_php_t postfix_public_t:dir search;
+allow cfengine_reactor_php_t postfix_public_t:sock_file { getattr write };
+allow cfengine_reactor_php_t postfix_spool_t:dir { add_name remove_name search write };
+allow cfengine_reactor_php_t postfix_spool_t:file { create getattr open read rename setattr write };
+allow cfengine_reactor_php_t sendmail_exec_t:file map;
+allow cfengine_reactor_php_t sendmail_exec_t:file { execute execute_no_trans open read };
+allow cfengine_reactor_php_t smtp_port_t:tcp_socket name_connect;
 
 #============= cfengine_action_script_t ==============
 # A special type and domain for action (notification/alert) scripts executed by
@@ -787,12 +809,12 @@ role object_r types cfengine_action_script_exec_t;
 # cf-apache/httpd manipulates with the action scripts
 allow cfengine_httpd_t cfengine_action_script_exec_t:file { getattr open read };
 
-# cf-reactor runs alerts periodically and these can trigger custom action scripts
-type_transition cfengine_reactor_t cfengine_action_script_exec_t:process cfengine_action_script_t;
-allow cfengine_reactor_t cfengine_action_script_t:process transition;
-allow cfengine_reactor_t cfengine_action_script_exec_t:file { execute execute_no_trans getattr open read };
-allow cfengine_reactor_t cfengine_action_script_exec_t:dir { getattr search };
-allow cfengine_reactor_t cfengine_action_script_t:process siginh;
+# PHP run by cf-reactor evaluates alerts periodically and these can trigger custom action scripts
+type_transition cfengine_reactor_php_t cfengine_action_script_exec_t:process cfengine_action_script_t;
+allow cfengine_reactor_php_t cfengine_action_script_t:process transition;
+allow cfengine_reactor_php_t cfengine_action_script_exec_t:file { execute execute_no_trans getattr open read };
+allow cfengine_reactor_php_t cfengine_action_script_exec_t:dir { getattr search };
+allow cfengine_reactor_php_t cfengine_action_script_t:process siginh;
 
 allow cfengine_action_script_t cfengine_action_script_exec_t:file entrypoint;
 allow cfengine_action_script_t cfengine_action_script_exec_t:file { ioctl read getattr lock map execute open };

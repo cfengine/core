@@ -497,12 +497,26 @@ Item *RemoteDirList(const char *dirname, bool encrypt, AgentConnection *conn)
 bool CompareHashNet(const char *file1, const char *file2, bool encrypt, AgentConnection *conn)
 {
     unsigned char d[EVP_MAX_MD_SIZE + 1];
-    char *sp;
     char sendbuffer[CF_BUFSIZE] = {0};
     char recvbuffer[CF_BUFSIZE] = {0};
-    int i, tosend, cipherlen;
+    int tosend, cipherlen;
+
+    /* The request is the string "MD5 <file1>", its terminating '\0', and then
+     * the digest of the local copy, so the buffer has to hold all three. */
+    int reqlen = snprintf(sendbuffer, sizeof(sendbuffer), "MD5 %s", file1);
+    if ((reqlen < 0) ||
+        ((size_t) reqlen + CF_SMALL_OFFSET + CF_DEFAULT_DIGEST_LEN >
+         sizeof(sendbuffer)))
+    {
+        Log(LOG_LEVEL_ERR, "Filename too long to request checksum: '%s'",
+            file1);
+        Log(LOG_LEVEL_VERBOSE, "Assuming different checksum");
+        return true;
+    }
 
     HashFile(file2, d, CF_DEFAULT_DIGEST, false);
+    memcpy(sendbuffer + reqlen + CF_SMALL_OFFSET, d, CF_DEFAULT_DIGEST_LEN);
+    tosend = reqlen + CF_SMALL_OFFSET + CF_DEFAULT_DIGEST_LEN;
 
     memset(recvbuffer, 0, CF_BUFSIZE);
 
@@ -512,21 +526,10 @@ bool CompareHashNet(const char *file1, const char *file2, bool encrypt, AgentCon
 
     if (encrypt)
     {
-        char in[CF_BUFSIZE] = {0};
         char out[CF_BUFSIZE] = {0};
-        snprintf(in, CF_BUFSIZE, "MD5 %s", file1);
 
-        sp = in + strlen(in) + CF_SMALL_OFFSET;
-
-        for (i = 0; i < CF_DEFAULT_DIGEST_LEN; i++)
-        {
-            *sp++ = d[i];
-        }
-
-        cipherlen =
-            EncryptString(out, sizeof(out), in,
-                          strlen(in) + CF_SMALL_OFFSET + CF_DEFAULT_DIGEST_LEN,
-                          conn->encryption_type, conn->session_key);
+        cipherlen = EncryptString(out, sizeof(out), sendbuffer, tosend,
+                                  conn->encryption_type, conn->session_key);
 
         tosend = cipherlen + CF_PROTO_OFFSET;
 
@@ -540,20 +543,11 @@ bool CompareHashNet(const char *file1, const char *file2, bool encrypt, AgentCon
                              tosend, sizeof(sendbuffer));
         }
 
-        snprintf(sendbuffer, CF_BUFSIZE, "SMD5 %d", cipherlen);
+        /* The plaintext request is not needed any more, the SMD5 frame
+         * replaces it in place. */
+        memset(sendbuffer, 0, sizeof(sendbuffer));
+        snprintf(sendbuffer, sizeof(sendbuffer), "SMD5 %d", cipherlen);
         memcpy(sendbuffer + CF_PROTO_OFFSET, out, cipherlen);
-    }
-    else
-    {
-        snprintf(sendbuffer, CF_BUFSIZE, "MD5 %s", file1);
-        sp = sendbuffer + strlen(sendbuffer) + CF_SMALL_OFFSET;
-
-        for (i = 0; i < CF_DEFAULT_DIGEST_LEN; i++)
-        {
-            *sp++ = d[i];
-        }
-
-        tosend = strlen(sendbuffer) + CF_SMALL_OFFSET + CF_DEFAULT_DIGEST_LEN;
     }
 
     if (SendTransaction(conn->conn_info, sendbuffer, tosend, CF_DONE) == -1)

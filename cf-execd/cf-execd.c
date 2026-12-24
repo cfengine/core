@@ -152,7 +152,7 @@ static const char *const HINTS[] =
 {
     "Print the help message",
     "Enable debugging output",
-    "Output verbose information about the behaviour of cf-execd",
+    "Output verbose information about the behaviour of cf-execd and run in foreground",
     "All talk and no action mode - make no changes, only inform of promises not kept",
     "Output the version of the software",
     "Specify an alternative input file than the default. This option is overridden by FILE if supplied as argument.",
@@ -300,7 +300,7 @@ static GenericAgentConfig *CheckOpts(int argc, char **argv)
 
         case 'v':
             LogSetGlobalLevel(LOG_LEVEL_VERBOSE);
-            NO_FORK = true; // TODO: really?
+            NO_FORK = true;
             break;
 
         case 'g':

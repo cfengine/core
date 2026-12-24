@@ -122,6 +122,10 @@ allow cfengine_agent_t cfengine_agent_exec_t:file { ioctl read getattr lock map 
 # cf-agent needs to be able to transition into the domain of RPM scriplets
 allow cfengine_agent_t rpm_script_t:process transition;
 
+# RHEL 8 does not let services reply to cf-agent over D-Bus otherwise, which makes
+# commands like firewall-cmd wait for a timeout
+allow domain cfengine_agent_t:dbus send_msg;
+
 #============= cfengine_execd_t ==============
 # allow cf-execd to run cf-agent and make sure the forked process run in the
 # unconfined cfengine_agent_t domain

@@ -285,9 +285,11 @@ static void *HandleConnection(void *c)
     ServerConnectionState *conn = c;
     int ret;
 
-    /* Set logging prefix to be the IP address for all of thread's lifetime. */
-    /* These stack-allocated variables should be valid for all the lifetime of
-     * the thread. */
+    /* Set logging prefix to be the IP address until this function returns.
+     * The stack-allocated variables below are not valid after that, and the
+     * calling thread goes on if SpawnConnection() could not create a new one,
+     * so the prior context has to be restored. */
+    LoggingPrivContext *prior = LoggingPrivGetContext();
     char aligned_ipaddr[CF_MAX_IP_LEN + 2];
     LoggingPrivContext log_ctx = {
         .log_hook = LogHook,
@@ -442,6 +444,7 @@ static void *HandleConnection(void *c)
         CollectCallMarkProcessed();
     }
     DeleteConn(conn);
+    LoggingPrivSetContext(prior);
     return NULL;
 }
 

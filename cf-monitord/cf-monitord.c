@@ -42,6 +42,7 @@
 #include <loading.h>
 #include <cleanup.h>
 #include <file_lib.h>           /* FILE_SEPARATOR */
+#include <exec_tools.h>         /* CloseInheritedFDs() */
 
 typedef enum
 {
@@ -131,6 +132,10 @@ static const char *const HINTS[] =
 int main(int argc, char *argv[])
 {
     GenericAgentConfig *config = CheckOpts(argc, argv);
+    if (!NO_FORK)
+    {
+        CloseInheritedFDs();
+    }
     EvalContext *ctx = EvalContextNew();
     GenericAgentConfigApply(ctx, config);
 

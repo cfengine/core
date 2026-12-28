@@ -48,6 +48,8 @@
 typedef int (*InitServerFunction)(size_t queue_size, char *bind_address);
 
 
+extern int NO_FORK;
+
 GenericAgentConfig *CheckOpts(int argc, char **argv);
 int StartServer(EvalContext *ctx, Policy **policy, GenericAgentConfig *config);
 

@@ -26,6 +26,7 @@
 #include <platform.h>
 
 #include <cf-serverd-functions.h>
+#include <exec_tools.h>                  /* CloseInheritedFDs() */
 #include <cf-serverd-enterprise-stubs.h> /* CleanReportBookFilterSet() */
 #include <server_transform.h>
 #include <known_dirs.h>
@@ -54,6 +55,10 @@ int main(int argc, char *argv[])
     close(fd);
 
     GenericAgentConfig *config = CheckOpts(argc, argv);
+    if (!NO_FORK)
+    {
+        CloseInheritedFDs();
+    }
     EvalContext *ctx = EvalContextNew();
     GenericAgentConfigApply(ctx, config);
 

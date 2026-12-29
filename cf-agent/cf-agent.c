@@ -941,6 +941,23 @@ static void KeepPromises(EvalContext *ctx, const Policy *policy, GenericAgentCon
 /* Level 2                                                         */
 /*******************************************************************/
 
+/**
+ * @return #value, or the redacted sentinel if the common control attribute
+ *         #lval is tagged secret. ExpandControlBody() puts that tag on an
+ *         attribute built from a secret variable.
+ */
+static const char *ShownCommonControl(const EvalContext *ctx,
+                                      CommonControl lval,
+                                      const void *value)
+{
+    VarRef *ref = VarRefParseFromScope(CFG_CONTROLBODY[lval].lval,
+                                       "control_common");
+    const bool is_secret = EvalContextVariableIsTaggedSecret(ctx, ref);
+    VarRefDestroy(ref);
+
+    return is_secret ? RvalScalarValue(RvalNewSecret()) : (const char *) value;
+}
+
 static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericAgentConfig *config)
 {
     Seq *constraints = ControlBodyConstraints(policy, AGENT_TYPE_AGENT);
@@ -1287,7 +1304,8 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
                     if (putenv_wrapper(RlistScalarValue(rp)) != 0)
                     {
                         Log(LOG_LEVEL_ERR, "Failed to set environment variable '%s'. (putenv: %s)",
-                            RlistScalarValue(rp), GetErrorStr());
+                            value_is_secret ? shown : RlistScalarValue(rp),
+                            GetErrorStr());
                     }
                 }
 
@@ -1296,7 +1314,7 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
 
             if (strcmp(cp->lval, CFA_CONTROLBODY[AGENT_CONTROL_SELECT_END_MATCH_EOF].lval) == 0)
             {
-                Log(LOG_LEVEL_VERBOSE, "SET select_end_match_eof %s", (char *) value);
+                Log(LOG_LEVEL_VERBOSE, "SET select_end_match_eof %s", shown);
                 EvalContextSetSelectEndMatchEof(ctx, BooleanFromString(value));
                 continue;
             }
@@ -1364,20 +1382,24 @@ static void KeepControlPromises(EvalContext *ctx, const Policy *policy, GenericA
     if ((value = EvalContextVariableControlCommonGet(ctx, COMMON_CONTROL_SYSLOG_PORT)))
     {
         SetSyslogPort(IntFromString(value));
-        Log(LOG_LEVEL_VERBOSE, "Setting syslog_port to '%s'", (const char *)value);
+        Log(LOG_LEVEL_VERBOSE, "Setting syslog_port to '%s'",
+            ShownCommonControl(ctx, COMMON_CONTROL_SYSLOG_PORT, value));
     }
 
     if ((value = EvalContextVariableControlCommonGet(ctx, COMMON_CONTROL_SYSLOG_HOST)))
     {
+        const char *const shown_host =
+            ShownCommonControl(ctx, COMMON_CONTROL_SYSLOG_HOST, value);
+
         /* Don't resolve syslog_host now, better do it per log request. */
         if (!SetSyslogHost(value))
         {
             Log(LOG_LEVEL_ERR,
-                  "Failed to set syslog_host to '%s', too long", (const char *)value);
+                  "Failed to set syslog_host to '%s', too long", shown_host);
         }
         else
         {
-            Log(LOG_LEVEL_VERBOSE, "Setting syslog_host to '%s'", (const char *)value);
+            Log(LOG_LEVEL_VERBOSE, "Setting syslog_host to '%s'", shown_host);
         }
     }
 

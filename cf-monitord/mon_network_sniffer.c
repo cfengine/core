@@ -241,11 +241,13 @@ static void AnalyzeArrival(Item *ip_addresses, long iteration, char *arrival, do
    IP (tos 0x0, ttl 64, id 0, offset 0, flags [DF], proto ICMP (1), length 84) 192.168.1.103 > 128.39.89.10: ICMP echo request, id 48474, seq 2, length 64
 */
 
-    for (arr = strstr(arrival, "length"); (arr != NULL) && (*arr != ')'); arr++)
+    for (arr = strstr(arrival, "length");
+         (arr != NULL) && (*arr != ')') && (*arr != '\0');
+         arr++)
     {
     }
 
-    if (arr == NULL)
+    if ((arr == NULL) || (*arr == '\0'))
     {
         arr = arrival;
     }

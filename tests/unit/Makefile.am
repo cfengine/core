@@ -110,6 +110,7 @@ check_PROGRAMS = \
 	db_concurrent_test \
 	item_lib_test \
 	crypto_symmetric_test \
+	crypto_random_test \
 	persistent_lock_test  \
 	package_versions_compare_test \
 	files_lib_test \

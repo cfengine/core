@@ -41,6 +41,7 @@ void CryptoInitialize(void);
 void CryptoDeInitialize(void);
 
 const char *CryptoLastErrorString(void);
+bool GenerateRandomBN(BIGNUM *bn, int bits);
 void DebugBinOut(char *buffer, int len, char *com);
 bool LoadSecretKeys(const char *const priv_key_path,
                     const char *const pub_key_path,

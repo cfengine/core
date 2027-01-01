@@ -73,6 +73,11 @@ const char *CryptoLastErrorString()
     return (errmsg != NULL) ? errmsg : "no error message";
 }
 
+bool GenerateRandomBN(BIGNUM *bn, int bits)
+{
+    return BN_rand(bn, bits, 0, 0) == 1;
+}
+
 void CryptoInitialize()
 {
     if (!crypto_initialized)

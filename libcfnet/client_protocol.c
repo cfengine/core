@@ -238,7 +238,12 @@ bool AuthenticateAgent(AgentConnection *conn, bool trust_key)
         return false;
     }
 
-    BN_rand(nonce_challenge, CF_NONCELEN, 0, 0);
+    if (!GenerateRandomBN(nonce_challenge, CF_NONCELEN))
+    {
+        Log(LOG_LEVEL_ERR, "Cannot generate random challenge for server authentication");
+        BN_free(nonce_challenge);
+        return false;
+    }
     nonce_len = BN_bn2mpi(nonce_challenge, in);
 
     if (FIPS_MODE)

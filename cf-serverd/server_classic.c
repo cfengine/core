@@ -875,7 +875,13 @@ if (RSA_set0_key(newkey, newkey_n, newkey_e, NULL) != 1)
         return false;
     }
 
-    BN_rand(counter_challenge_BN, CF_NONCELEN, 0, 0);
+    if (!GenerateRandomBN(counter_challenge_BN, CF_NONCELEN))
+    {
+        Log(LOG_LEVEL_ERR, "Authentication failure: "
+            "cannot generate random counter-challenge");
+        BN_free(counter_challenge_BN);
+        return false;
+    }
 
     unsigned char counter_challenge[CF_BUFSIZE];
     int counter_challenge_len = BN_bn2mpi(counter_challenge_BN, counter_challenge);
